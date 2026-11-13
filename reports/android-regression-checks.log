@@ -1,0 +1,11 @@
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 772 ms
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 2428 ms
+PASS: control states (unknown/on/off/offline), Android plain/hex state, invalid input, bounds, UDP discovery, animation state, outgoing command

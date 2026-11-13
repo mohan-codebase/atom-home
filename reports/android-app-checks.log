@@ -1,0 +1,23 @@
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 1974 ms
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 5071 ms
+PASS: protocol: all controls, ranges, malformed packets, 256 state combinations
+PASS: Connect dialog, empty/invalid IP, cancel, manual IP, Settings and saved animation pace
+PASS: all six speed buttons, power on/off, Moonbeam on/off, Sleep on/off, UDP commands and reported-state confirmation
+PASS: five timer presets and brightness slider endpoints; delivery-only feedback
+PASS: unconfirmed commands, wrong-state reply, four-second timeout, offline/reconnect, multiple fans and unsupported-series handling
+PASS: background cleanup, multicast-lock release, foreground socket restart and fresh state reception
+PASS: protocol: all controls, ranges, malformed packets, 256 state combinations
+PASS: Connect dialog, empty/invalid IP, cancel, manual IP, Settings and saved animation pace
+PASS: all six speed buttons, power on/off, Moonbeam on/off, Sleep on/off, UDP commands and reported-state confirmation
+PASS: five timer presets and brightness slider endpoints; delivery-only feedback
+PASS: unconfirmed commands, wrong-state reply, four-second timeout, offline/reconnect, multiple fans and unsupported-series handling
+PASS: background cleanup, multicast-lock release, foreground socket restart and fresh state reception
+PASS: 479 assertions completed; no physical-fan traffic.

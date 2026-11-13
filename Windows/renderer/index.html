@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atom Control</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="main">
+  <header class="top">
+    <button id="summary" class="summary" type="button" aria-haspopup="dialog">
+      <span id="dot" class="dot"></span><span id="summaryText">Searching for fan</span>
+      <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+    </button>
+    <button id="openSettings" class="icon-button" type="button" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+    </button>
+  </header>
+
+  <canvas id="fan" class="fan" width="250" height="250" role="img" aria-label="Renesa Elite fan"></canvas>
+  <select id="fanPicker" class="fan-picker" aria-label="Fan" hidden></select>
+
+  <section class="info" aria-live="polite">
+    <h1 id="headline" class="headline"></h1>
+    <p id="statusLine" class="status-line" hidden></p>
+    <div id="lines" class="lines" hidden><p id="doing"></p><p id="changed"></p></div>
+    <p id="message" class="message" hidden></p>
+  </section>
+
+  <section class="deck">
+    <div id="slider" class="slider" role="slider" tabindex="0" aria-label="Speed" aria-valuemin="1" aria-valuemax="6">
+      <div id="sliderFill" class="slider-fill"></div>
+      <div id="bands" class="bands"></div>
+    </div>
+    <div class="pills">
+      <button id="linkPill" class="pill" type="button"></button>
+      <button id="syncPill" class="pill" type="button"></button>
+      <button id="lightPill" class="pill" type="button"></button>
+      <button id="powerPill" class="pill" type="button"></button>
+    </div>
+  </section>
+
+  <footer class="credit" aria-label="Made with love by Mohanavenkatesh A">Made with <span class="heart">♥</span> by Mohan</footer>
+</main>
+
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-bar"><h2 id="sheetTitle">Settings</h2><button id="sheetDone" class="done" type="button">Done</button></div>
+  <div id="sheetBody" class="sheet-body"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+name: AtomControl
+options:
+  bundleIdPrefix: com.mohanavenkatesh
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: X8N2K68Y35
+    CODE_SIGN_STYLE: Automatic
+targets:
+  AtomControl:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - ../src/Protocol.swift
+      - ../src/LANTransport.swift
+      - ../src/FanStore.swift
+      - ../src/FanMotion.swift
+      - ../src/FanArtwork.swift
+      - ../src/AppInfo.swift
+      - ../src/Peers.swift
+      - ../src/StatusViews.swift
+      - ../src/FanDeck.swift
+      - ../src/Theme.swift
+      - ../src/Haptics.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mohanavenkatesh.atomcontrol
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Atom Control
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "2"
+        NSHumanReadableCopyright: "© 2026 Mohanavenkatesh A"
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: Discover and control your Atomberg fan over your local Wi-Fi.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

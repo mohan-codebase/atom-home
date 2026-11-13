@@ -1,0 +1,19 @@
+{
+  "name": "atom-control",
+  "productName": "Atom Control",
+  "version": "1.0.0",
+  "description": "Control an Atomberg Renesa Elite fan on your local Wi-Fi.",
+  "author": "Mohanavenkatesh A",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "preview": "ATOM_CONTROL_PREVIEW=1 electron .",
+    "test": "node test.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "18.3.6",
+    "electron": "33.2.1"
+  }
+}
