@@ -10,16 +10,33 @@ import UIKit
 private func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r / 255, green: g / 255, blue: b / 255) }
 
 /// Obsidian with ivory controls (Dark) or ivory with ink controls (Light); champagne gold marks what is on.
+/// Base, highlight, shade and text tones of each accent, for dark and light mode.
+private let accentTones: [Accent: (dark: [Color], light: [Color])] = [
+    .gold:     ([rgb(212, 178, 122), rgb(240, 220, 176), rgb(170, 130, 70), rgb(212, 178, 122)],
+                [rgb(198, 162, 102), rgb(232, 208, 160), rgb(172, 134, 76), rgb(140, 104, 44)]),
+    .rose:     ([rgb(226, 150, 142), rgb(246, 200, 192), rgb(184, 104, 98), rgb(226, 150, 142)],
+                [rgb(214, 132, 124), rgb(240, 186, 178), rgb(176, 96, 90), rgb(160, 72, 66)]),
+    .sage:     ([rgb(150, 190, 150), rgb(200, 226, 196), rgb(98, 142, 100), rgb(150, 190, 150)],
+                [rgb(128, 170, 128), rgb(186, 214, 182), rgb(88, 130, 90), rgb(66, 112, 70)]),
+    .lavender: ([rgb(176, 160, 232), rgb(214, 204, 250), rgb(126, 108, 196), rgb(176, 160, 232)],
+                [rgb(156, 138, 220), rgb(204, 192, 244), rgb(112, 94, 186), rgb(98, 78, 176)]),
+    .silver:   ([rgb(196, 200, 208), rgb(236, 238, 242), rgb(140, 146, 156), rgb(196, 200, 208)],
+                [rgb(168, 174, 184), rgb(220, 224, 230), rgb(122, 128, 140), rgb(86, 92, 104)]),
+]
+
 struct Palette {
     let dark: Bool
+    var accent: Accent = .gold
+    private var tones: [Color] { let t = accentTones[accent] ?? accentTones[.gold]!; return dark ? t.dark : t.light }
     var fg: Color { dark ? rgb(246, 241, 233) : rgb(23, 25, 29) }
     /// Drawn on a solid `fg` control.
     var onFg: Color { dark ? rgb(12, 14, 17) : rgb(244, 239, 231) }
     var muted: Color { dark ? rgb(150, 146, 139) : rgb(112, 107, 99) }
-    var gold: Color { dark ? rgb(212, 178, 122) : rgb(198, 162, 102) }
-    var goldHi: Color { dark ? rgb(240, 220, 176) : rgb(232, 208, 160) }
-    var goldLo: Color { dark ? rgb(170, 130, 70) : rgb(172, 134, 76) }
-    var goldText: Color { dark ? rgb(212, 178, 122) : rgb(140, 104, 44) }
+    /// The accent (gold unless changed in Settings). The names stay "gold" from when it was the only one.
+    var gold: Color { tones[0] }
+    var goldHi: Color { tones[1] }
+    var goldLo: Color { tones[2] }
+    var goldText: Color { tones[3] }
     var onGold: Color { rgb(23, 25, 29) }
     var card: Color { dark ? Color.white.opacity(0.06) : Color.white.opacity(0.72) }
     var well: Color { fg.opacity(0.07) }
@@ -44,10 +61,11 @@ struct Palette {
 struct Themed<Content: View>: View {
     @Environment(\.colorScheme) private var system
     @AppStorage(Appearance.key) private var raw = Appearance.system.rawValue
+    @AppStorage(Accent.key) private var accentRaw = Accent.gold.rawValue
     @ViewBuilder var content: (Palette) -> Content
     var body: some View {
         let appearance = Appearance(rawValue: raw) ?? .system
-        content(Palette(dark: (appearance.scheme ?? system) == .dark))
+        content(Palette(dark: (appearance.scheme ?? system) == .dark, accent: Accent(rawValue: accentRaw) ?? .gold))
             .preferredColorScheme(appearance.scheme)
     }
 }
@@ -486,6 +504,8 @@ struct SpeedDial: View {
     /// The fan is at Boost: the same decision the fan picture and the Power button use, so all three turn blue together.
     var boostMode = false
     var onOpenSlider: () -> Void = {}
+    /// The arrow in the gap at the foot of the arc. The menu-bar panel hides it and puts Power there instead.
+    var showsSliderButton = true
     let onPick: (Int) -> Void
     @State private var drag: Int?
     @State private var active = false
@@ -543,6 +563,7 @@ struct SpeedDial: View {
                         .animation(follow, value: target)
                 }
                 // In the gap at the foot of the arc: opens the straight speed slider.
+                if showsSliderButton {
                 Button { Haptics.tap(); onOpenSlider() } label: {
                     Image(systemName: "chevron.up").font(.system(size: 22, weight: .semibold)).foregroundStyle(p.fg)
                         .frame(width: 56, height: 44).contentShape(Rectangle())
@@ -551,6 +572,7 @@ struct SpeedDial: View {
                 .disabled(!enabled).opacity(enabled ? 1 : 0.4)
                 .position(x: center.x, y: trackY)
                 .accessibilityLabel("Show speed slider")
+                }
                 Circle().fill(RadialGradient(colors: [Color.white, Color.white, accent.opacity(0.55)], center: UnitPoint(x: 0.4, y: 0.35),
                                              startRadius: 0, endRadius: drag == nil ? 14 : 16))
                     .frame(width: drag == nil ? 24 : 28, height: drag == nil ? 24 : 28)
@@ -580,7 +602,7 @@ struct SpeedDial: View {
                     if !active {
                         guard enabled else { return }
                         let dx = value.startLocation.x - center.x, dy = value.startLocation.y - center.y
-                        if abs(dx) < 34 && abs(value.startLocation.y - trackY) < 26 { return }   // the arrow is a button
+                        if showsSliderButton && abs(dx) < 34 && abs(value.startLocation.y - trackY) < 26 { return }   // the arrow is a button
                         let distance = (dx * dx + dy * dy).squareRoot()
                         guard distance > r - 38 && distance < r + 30 else { return }
                         active = true
@@ -1414,6 +1436,7 @@ private struct SettingsPage: View {
     @AppStorage("animationPace") private var pace = 1.0
     @AppStorage(Haptics.key) private var hapticLevel = Haptics.level.rawValue
     @AppStorage(Appearance.key) private var appearanceRaw = Appearance.system.rawValue
+    @AppStorage(Accent.key) private var accentRaw = Accent.gold.rawValue
     @AppStorage("shareDeviceName") private var shareName = true
     @AppStorage("lightBrightness") private var brightness = 100.0
     @State private var timerOpen = false
@@ -1536,6 +1559,26 @@ private struct SettingsPage: View {
                 Segmented(p: p, titles: Appearance.allCases.map(\.title), selection: Binding(
                     get: { Appearance.allCases.firstIndex { $0.rawValue == appearanceRaw } ?? 0 },
                     set: { appearanceRaw = Appearance.allCases[$0].rawValue }))
+            }.padding(16)
+            RowDivider(p: p, inset: 16)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Accent").font(.system(size: 16)).foregroundStyle(p.fg)
+                HStack(spacing: 0) {
+                    ForEach(Accent.allCases) { accent in
+                        let chosen = accentRaw == accent.rawValue
+                        Button { Haptics.tap(); accentRaw = accent.rawValue } label: {
+                            Circle().fill(Palette(dark: p.dark, accent: accent).goldFill)
+                                .frame(width: 30, height: 30)
+                                .padding(4)
+                                .overlay(Circle().strokeBorder(chosen ? p.fg : .clear, lineWidth: 2))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(accent.title)
+                        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+                    }
+                }
             }.padding(16)
             #if os(iOS)
             RowDivider(p: p, inset: 16)

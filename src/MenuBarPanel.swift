@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Compact controller shown from the menu-bar fan icon, in the same style as the main window.
+/// Compact controller shown from the menu-bar fan icon: the main window's speed dial, small, with Power in its foot.
 struct MenuBarPanel: View {
     @ObservedObject var store: FanStore
     @Environment(\.openWindow) private var openWindow
@@ -15,98 +15,76 @@ struct MenuBarPanel: View {
     private var powerShown: Bool { if case .power(let on) = store.pending { return on }; return known?.power == true }
     private var lightOn: Bool { if case .light(let on) = store.pending { return on }; return live && known?.light == true }
     private var boostMode: Bool { running && known?.speed == 6 }
-
-    private var headline: String {
-        guard fan != nil else { return "Searching" }
-        guard let known else { return "Unknown" }
+    private var glyph: String {
+        guard fan != nil else { return "" }
+        guard let known else { return "—" }
         guard known.power else { return "Off" }
-        return known.speed == 6 ? "Boost" : "Speed \(known.speed)"
+        return known.speed == 6 ? "Boost" : "\(known.speed)"
     }
+
     private var status: String {
         guard let fan else { return "Looking for your fan" }
         if !fan.online { return "Offline" }
         if !fan.supported { return "Not supported" }
-        return live ? "Connected" : "Connected · last known"
+        return live ? store.connectionSummary : "Connected · last known"
+    }
+    private func dot(_ p: Palette) -> Color {
+        guard let fan else { return p.gold }
+        return fan.online && fan.supported ? p.green : p.red
     }
 
     var body: some View {
         Themed { p in
-            let accent = boostMode ? p.boost : p.gold
-            VStack(spacing: 18) {
-                HStack(spacing: 14) {
-                    FanMark(p: p, running: running, speed: known?.speed ?? 1, light: known?.light == true, size: 52, boost: boostMode)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(headline).font(.system(size: 26, weight: .light)).foregroundStyle(p.fg).opacity(live || fan == nil ? 1 : 0.55)
-                        HStack(spacing: 6) {
-                            Circle().fill(ready ? p.green : p.muted).frame(width: 6, height: 6)
-                            Text(status).font(.system(size: 12)).foregroundStyle(p.muted)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    PowerButton(p: p, on: powerShown, boost: boostMode, enabled: ready,
-                                state: known.map { $0.power ? "On" : "Off" } ?? "Unknown") { store.send(.power(store.nextPower())) }
-                        .scaleEffect(0.74).frame(width: 56, height: 56)
-                }
-
-                HStack(spacing: 0) {
-                    ForEach(1...6, id: \.self) { n in
-                        let chosen = level == n
-                        let waiting = pendingSpeed == n && !chosen
-                        Button { store.send(.speed(n)) } label: {
-                            Group {
-                                if n == 6 { Image(systemName: "bolt.fill").font(.system(size: 13)) }
-                                else { Text("\(n)").font(.system(size: 15, weight: chosen ? .medium : .regular)) }
-                            }
-                            .foregroundStyle(chosen ? (boostMode && !p.dark ? Color.white : p.onGold) : p.fg)
-                            .frame(width: 38, height: 38)
-                            .background(Circle().fill(chosen ? AnyShapeStyle(accent) : AnyShapeStyle(p.well)))
-                            .overlay(Circle().strokeBorder(waiting ? accent : p.hairline, lineWidth: waiting ? 1.5 : 1))
+            VStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle().fill(dot(p)).frame(width: 6, height: 6)
+                    Text(status).font(.system(size: 11)).foregroundStyle(p.muted).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Button { store.send(.light(store.nextLight())) } label: {
+                        Image(systemName: lightOn ? "lightbulb.fill" : "lightbulb")
+                            .font(.system(size: 12))
+                            .foregroundStyle(lightOn ? p.onGold : p.fg)
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(lightOn ? AnyShapeStyle(p.gold) : AnyShapeStyle(p.well)))
+                            .overlay(Circle().strokeBorder(p.hairline, lineWidth: 1))
                             .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(n == 6 ? "Boost" : "Speed \(n)")
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
-                        if n < 6 { Spacer(minLength: 0) }
                     }
-                }
-                .disabled(!ready).opacity(ready ? 1 : 0.45)
-
-                HStack(spacing: 8) {
-                    chip(p, "lightbulb", "Light", on: lightOn, enabled: ready) { store.send(.light(store.nextLight())) }
-                    chip(p, "macwindow", "Open") { openWindow(id: "controller"); NSApp.activate(ignoringOtherApps: true) }
-                    chip(p, "gearshape", "Settings") { openWindow(id: "controller"); openSettingsWindow() }
+                    .buttonStyle(.plain)
+                    .disabled(!ready).opacity(ready ? 1 : 0.45)
+                    .help("Light")
+                    .accessibilityLabel("Light").accessibilityValue(lightOn ? "On" : "Off")
                 }
 
-                HStack {
-                    Button("About") { showAboutPanel() }
+                SpeedDial(p: p, level: level, pending: pendingSpeed, glyph: glyph, running: running, enabled: ready,
+                          boostMode: boostMode, showsSliderButton: false) { store.send(.speed($0)) }
+                    .frame(width: 216, height: 216)
+                    .opacity(fan == nil ? 0.4 : (ready || store.pending != nil ? 1 : 0.5))
+                    .overlay(alignment: .bottom) {
+                        // Sits in the gap at the foot of the arc, where the main window has its slider arrow.
+                        PowerButton(p: p, on: powerShown, boost: boostMode, enabled: ready,
+                                    state: known.map { $0.power ? "On" : "Off" } ?? "Unknown") { store.send(.power(store.nextPower())) }
+                            .scaleEffect(0.55).frame(width: 42, height: 42)
+                            .padding(.bottom, 6)
+                    }
+
+                HStack(spacing: 14) {
+                    link(p, "Open") { openWindow(id: "controller"); NSApp.activate(ignoringOtherApps: true) }
+                    link(p, "Settings") { openWindow(id: "controller"); openSettingsWindow() }
                     Spacer()
-                    Button("Quit Atom Control") { NSApp.terminate(nil) }
+                    link(p, "Quit") { NSApp.terminate(nil) }
                 }
-                .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(p.muted)
+                .padding(.top, 2)
             }
-            .padding(18)
-            .frame(width: 320)
+            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
+            .frame(width: 244)
             .background(p.ground)
             .animation(.easeInOut(duration: 0.2), value: known)
         }
         .onAppear { store.start() }
     }
 
-    private func chip(_ p: Palette, _ symbol: String, _ label: String, on: Bool = false, enabled: Bool = true,
-                      action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 12))
-                Text(label).font(.system(size: 12))
-            }
-            .foregroundStyle(on ? p.onGold : p.fg)
-            .frame(maxWidth: .infinity).frame(height: 34)
-            .background(Capsule().fill(on ? AnyShapeStyle(p.gold) : AnyShapeStyle(p.well)))
-            .overlay(Capsule().strokeBorder(p.hairline, lineWidth: 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled).opacity(enabled ? 1 : 0.45)
-        .accessibilityLabel(label).accessibilityValue(on ? "On" : "")
+    private func link(_ p: Palette, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(label, action: action)
+            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(p.muted)
     }
 }

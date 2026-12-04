@@ -27,6 +27,14 @@ enum Appearance: String, CaseIterable, Identifiable {
     }
 }
 
+/// The colour of the dial, the fan and the lit controls. Stored under `Accent.key`. Blue is kept for Boost.
+enum Accent: String, CaseIterable, Identifiable {
+    case gold, rose, sage, lavender, silver
+    static let key = "accent"
+    var id: String { rawValue }
+    var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
+
 /// Colours that switch between light and dark mode. Gold stays the same in both.
 extension Color {
     /// Text and icons.
