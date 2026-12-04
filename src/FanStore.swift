@@ -17,6 +17,13 @@ struct NearbyFan: Identifiable, Sendable {
     var relayed = false
     /// Name of the device that shared the current report; nil when this device heard the fan itself.
     var stateVia: String?
+    /// When this device last had proof that the fan is on the network it is on now: the fan's own packet, another
+    /// device that hears it, or the user connecting to it by address. A remembered fan has none until then.
+    var heardAt: Date?
+    /// When the fan itself last reported its state to this device.
+    var directAt: Date?
+    /// When this device last asked the fan to settle a report from another device that disagreed with the fan's own.
+    var verifyAt: Date?
     var supported: Bool { ["S1", "S2", "S3"].contains(series) }
     var online: Bool { manual || Date().timeIntervalSince(lastSeen) < 8 }
 }
@@ -50,11 +57,19 @@ struct NearbyFan: Identifiable, Sendable {
     private var tick: Timer?
     private var expiry: Task<Void, Never>?
     private var started = false
+    /// When this device last started listening for the fan. The fan reports its state only when something changes, so a
+    /// report from before then (saved from an earlier session, or heard before the app went to the background) may be out of date.
+    @Published private(set) var listeningSince = Date()
+    /// When this app process started, to tell a fresh open from a return from the background.
+    let launchedAt = Date()
+    /// Fans asked for their state since listening started, so each is asked once.
+    private var askedForState: Set<String> = []
     private var failedStarts = 0
     var selected: NearbyFan? { fans.first { $0.id == selectedID } ?? fans.first }
 
     func start() {
         guard !started else { return }
+        listeningSince = Date(); askedForState = []
         UserDefaults.standard.removeObject(forKey: "deviceID")   // old fixed identifier from earlier versions
         startPresence()
         if fans.isEmpty, let saved = UserDefaults.standard.string(forKey: "manualIP"),
@@ -62,6 +77,16 @@ struct NearbyFan: Identifiable, Sendable {
             restoreManual(saved)
         }
         startTransport()
+        // The fan this device used last time appears at once with its last known state and is asked for its state
+        // right away, instead of waiting for its once-a-second beacon (which only says it is there, not how it is).
+        if fans.isEmpty, let id = selectedID, FanPacket.validID(id),
+           let ip = UserDefaults.standard.string(forKey: Self.addressKey(id)), Self.isLocalAddress(ip),
+           let series = UserDefaults.standard.string(forKey: Self.seriesKey(id)) {
+            var fan = NearbyFan(id: id, series: series, ip: ip, lastSeen: Date())
+            if let saved = Self.savedReport(for: id) { fan.state = saved.state; fan.stateDate = saved.date }
+            fans.append(fan)
+        }
+        if let fan = selected { requestStateIfNeeded(fan) }
         started = true
         tick?.invalidate()
         tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -164,7 +189,9 @@ struct NearbyFan: Identifiable, Sendable {
         start()
         let id = "manual-\(ip)"
         fans.removeAll { $0.id == id }
-        fans.append(NearbyFan(id: id, series: "S2", ip: ip, lastSeen: Date(), manual: true))
+        var fan = NearbyFan(id: id, series: "S2", ip: ip, lastSeen: Date(), manual: true)
+        fan.heardAt = Date()   // the user says the fan is on this network
+        fans.append(fan)
         select(id)
         notice = "Manual connection · state awaits a fan reply"
     }
@@ -186,29 +213,40 @@ struct NearbyFan: Identifiable, Sendable {
             fans.removeAll { $0.id == manual.id }
         }
         let index: Int
-        if let existing = fans.firstIndex(where: { $0.id == id }) { index = existing }
-        else {
+        if let existing = fans.firstIndex(where: { $0.id == id }) {
+            // A fan that is still answering from its address can't be moved to another address by a different sender.
+            // A fan whose address really changed goes quiet at the old one, and is followed after a few seconds.
+            let known = fans[existing]
+            if known.ip != ip, !known.relayed, Date().timeIntervalSince(known.lastSeen) < Self.addressHold { return }
+            index = existing
+        } else {
+            makeRoom()
             guard fans.count < 32 else { return }
             var fan = NearbyFan(id: id, series: "", ip: ip, lastSeen: Date())
             if let saved = Self.savedReport(for: id) { fan.state = saved.state; fan.stateDate = saved.date }
             fans.append(fan)
             index = fans.count - 1
         }
-        fans[index].ip = ip; fans[index].lastSeen = Date(); fans[index].relayed = false
+        fans[index].ip = ip; fans[index].lastSeen = Date(); fans[index].relayed = false; fans[index].heardAt = Date()
         if UserDefaults.standard.string(forKey: Self.addressKey(id)) != ip { UserDefaults.standard.set(ip, forKey: Self.addressKey(id)) }
         switch packet {
         case .beacon(_, let series):
             fans[index].series = series
+            if UserDefaults.standard.string(forKey: Self.seriesKey(id)) != series { UserDefaults.standard.set(series, forKey: Self.seriesKey(id)) }
+            requestStateIfNeeded(fans[index])
         case .state(_, let messageID, let state):
+            fans[index].directAt = Date()
+            // Any report that shows what was asked confirms it, even a repeat of the last one (the fan answers a command
+            // that changes nothing with the same state).
+            if let command = pending, pendingDeviceID == id, command.confirmed(by: state) {
+                expiry?.cancel(); pending = nil; pendingDeviceID = nil; notice = nil; Haptics.confirm()
+            }
             // The fan repeats each report; skip only an exact repeat, never a changed state that reuses an id.
             guard fans[index].messageID != messageID || fans[index].state != state else { return }
             fans[index].messageID = messageID
             fans[index].state = state; fans[index].stateDate = Date(); fans[index].stateVia = nil
             Self.saveReport(state, at: Date(), for: id)
             announce()   // share the fresh report with other devices right away
-            if let command = pending, pendingDeviceID == id, command.confirmed(by: state) {
-                expiry?.cancel(); pending = nil; pendingDeviceID = nil; notice = nil; Haptics.confirm()   // the haptic tick and updated speed say it; no extra line
-            }
         }
         // Only choose a fan when none is remembered. A remembered fan that hasn't been heard yet keeps its
         // place (the first fan is shown meanwhile), so another fan answering first can't replace it.
@@ -228,8 +266,11 @@ struct NearbyFan: Identifiable, Sendable {
         return !(fan.state?.light ?? asked["\(fan.id).light"] ?? false)
     }
 
+    /// Sends a command. The newest press always wins: one sent while an earlier command is still waiting for the fan
+    /// replaces it instead of being ignored. Commands set absolute values, so a lost packet is simply sent again
+    /// (twice, within about 1.5 s) until the fan's report confirms it.
     func send(_ command: FanCommand) {
-        guard pending == nil, let fan = selected, fan.online, fan.supported else { return }
+        guard let fan = selected, fan.online, fan.supported else { return }
         Haptics.tap()
         do {
             // Sending uses its own socket, so it works even while listening is unavailable (relayed fan).
@@ -241,17 +282,20 @@ struct NearbyFan: Identifiable, Sendable {
             default: break
             }
             if !command.hasDocumentedFeedback {
-                if case .brightness = command {
-                    notice = "Brightness sent · check the light on your fan"
-                } else {
-                    notice = "Timer sent · not independently confirmed"
-                }
+                notice = "Brightness sent · check the light on your fan"
                 return
             }
             pending = command; pendingDeviceID = fan.id; notice = nil
             expiry?.cancel()
+            let fanID = fan.id
             expiry = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                for wait in [600_000_000, 900_000_000] as [UInt64] {
+                    try? await Task.sleep(nanoseconds: wait)
+                    guard !Task.isCancelled, let self, self.pending == command,
+                          let target = self.fans.first(where: { $0.id == (self.pendingDeviceID ?? fanID) }) else { return }
+                    try? (self.transport ?? LANTransport()).send(command, to: target.ip)   // the first packet may have been lost
+                }
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
                 guard !Task.isCancelled else { return }
                 self?.pending = nil; self?.pendingDeviceID = nil
                 self?.notice = "No confirmation yet. Check the fan or try again."
@@ -279,8 +323,26 @@ struct NearbyFan: Identifiable, Sendable {
         peers.removeAll { now.timeIntervalSince($0.lastSeen) > 30 }
     }
 
+    /// True once the fan is proven to be on the network this device is on now (see `NearbyFan.heardAt`), and recently.
+    /// A fan that is only remembered from an earlier session is not: on another Wi-Fi it must not be mentioned at all.
+    func isPresent(_ fan: NearbyFan) -> Bool {
+        guard let heard = fan.heardAt else { return false }
+        return heard >= listeningSince && Date().timeIntervalSince(heard) < 30
+    }
+
+    /// Fans that have been silent for a while make room when the list is full, so pretend fans can't block a real one.
+    private func makeRoom() {
+        guard fans.count >= 32 else { return }
+        fans.removeAll { $0.id != selectedID && !$0.manual && Date().timeIntervalSince($0.lastSeen) > 30 }
+    }
+
+    /// How long a fan must be silent at its address before a packet from another address may move it.
+    private static let addressHold: TimeInterval = 3
+
     private func ownAnnouncement(bye: Bool = false, reply: Bool = false, sync: Bool = false) -> PeerAnnouncement {
-        let fan = selected
+        // The fan, its address and this device's name are only announced on the fan's own network: after the fan has
+        // been heard there. Until then (and on any other Wi-Fi) this device says nothing that identifies the user.
+        let fan = selected.flatMap { isPresent($0) ? $0 : nil }
         // The device name is shared only on the fan's network (a fan is reachable) and only if allowed in Settings.
         let shareName = fan?.online == true && (UserDefaults.standard.object(forKey: "shareDeviceName") as? Bool ?? true)
         return PeerAnnouncement(id: deviceID, name: shareName ? Self.deviceName : Self.platform, platform: Self.platform,
@@ -335,6 +397,21 @@ struct NearbyFan: Identifiable, Sendable {
             if fans[index].state?.raw == bits { return }   // same report we already show
             if date <= mine { return }                     // older than ours
         }
+        // The fan's own word wins. When this device has heard the fan itself since it started listening, a different
+        // report from another device is not believed: the fan is asked instead, and its answer is the truth. Only when
+        // the fan doesn't answer (this device can't hear it right now) is the other device's report shown.
+        // Not asked while a timer may be running: the question is "no timer", which would cancel it.
+        let fan = fans[index], now = Date()
+        if let direct = fan.directAt, direct >= listeningSince, fan.online, fan.supported, !fan.manual,
+           fan.state?.timer == 0, FanState(raw: bits).timer == 0 {
+            if let asked = fan.verifyAt, asked > direct {
+                if now.timeIntervalSince(asked) < 1.2 { return }      // still waiting for the fan's answer
+            } else if fan.verifyAt.map({ now.timeIntervalSince($0) >= 5 }) ?? true {
+                fans[index].verifyAt = now
+                try? (transport ?? LANTransport()).send(.requestState, to: fan.ip)
+                return
+            } else { return }                                      // asked a moment ago and the fan answered: its word stands
+        }
         fans[index].state = FanState(raw: bits); fans[index].stateDate = date
         fans[index].stateVia = announcement.name
         // Shared reports are shown (and labelled) but never confirm a command and are never saved:
@@ -348,15 +425,18 @@ struct NearbyFan: Identifiable, Sendable {
         guard Self.isLocalAddress(ip) else { return }
         if let index = fans.firstIndex(where: { $0.id == id }) {
             guard fans[index].relayed, fans[index].ip == ip else { return }   // our own data wins; a relay can't move the fan
-            fans[index].lastSeen = Date()
+            fans[index].lastSeen = Date(); fans[index].heardAt = Date()
             if let series = announcement.series { fans[index].series = series }
             return
         }
         // If this device has heard the fan itself before, a relay must agree on its address.
         if let known = UserDefaults.standard.string(forKey: Self.addressKey(id)), known != ip { return }
-        guard fans.count < 32, !fans.contains(where: { $0.manual && $0.ip == ip }) else { return }
+        // A fan connected by address stays as it is; a device that hears a fan there proves it is on this network.
+        if let manual = fans.firstIndex(where: { $0.manual && $0.ip == ip }) { fans[manual].heardAt = Date(); return }
+        makeRoom()
+        guard fans.count < 32 else { return }
         var fan = NearbyFan(id: id, series: announcement.series ?? "", ip: ip, lastSeen: Date())
-        fan.relayed = true
+        fan.relayed = true; fan.heardAt = Date()
         if let saved = Self.savedReport(for: id) { fan.state = saved.state; fan.stateDate = saved.date }
         fans.append(fan)
         discoveryError = nil
@@ -368,10 +448,18 @@ struct NearbyFan: Identifiable, Sendable {
     private static func reportKey(_ id: String) -> String { "lastReport.\(id.lowercased())" }
     /// The fan address this device last heard directly; relays must agree with it.
     private static func addressKey(_ id: String) -> String { "fanAddress.\(id.lowercased())" }
+    private static func seriesKey(_ id: String) -> String { "fanSeries.\(id.lowercased())" }
 
     /// Private, link-local or loopback IPv4 only: Atom Control devices and fans live on the local network.
     nonisolated static func isLocalAddress(_ ip: String) -> Bool {
-        let parts = ip.split(separator: ".").compactMap { UInt8($0) }
+        // Plain numbers only: no empty parts, signs or leading zeros, which some systems read as another address.
+        let pieces = ip.split(separator: ".", omittingEmptySubsequences: false)
+        guard pieces.count == 4 else { return false }
+        let parts = pieces.compactMap { piece -> UInt8? in
+            guard (1...3).contains(piece.count), piece.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  piece == "0" || piece.first != "0" else { return nil }
+            return UInt8(piece)
+        }
         guard parts.count == 4 else { return false }
         guard parts[3] != 255 else { return false }   // never a broadcast address
         switch (parts[0], parts[1]) {
@@ -454,6 +542,32 @@ struct NearbyFan: Identifiable, Sendable {
         if pending != nil { return stateDetail }
         guard let fan = selected, fan.state != nil, fan.stateDate != nil else { return stateDetail }
         return nil
+    }
+
+    /// The fan reports only after a change, so a device that just started listening (app opened, or back from the
+    /// background) asks once with a command that changes nothing; the fan answers with a fresh report.
+    private func requestStateIfNeeded(_ fan: NearbyFan) {
+        guard fan.supported, !fan.manual, !isLive(fan), !askedForState.contains(fan.id) else { return }
+        // A timer that may still be running is never asked about: the question is "no timer", which would cancel it.
+        // Once its full length has passed it has ended, and asking is safe again.
+        if let last = fan.state, last.timerMayBeRunning(heard: fan.stateDate ?? Date()) { return }
+        askedForState.insert(fan.id)
+        // UDP can lose a packet, and just after launch the first one sometimes goes nowhere: try up to three times.
+        let id = fan.id
+        Task { @MainActor [weak self] in
+            for attempt in 0..<3 {
+                guard let self, let fan = self.fans.first(where: { $0.id == id }), !self.isLive(fan) else { return }
+                try? (self.transport ?? LANTransport()).send(.requestState, to: fan.ip)
+                try? await Task.sleep(nanoseconds: attempt == 0 ? 700_000_000 : 1_500_000_000)
+            }
+        }
+    }
+
+    /// True when the fan's state was heard while this device was listening (or shared by a device that heard it),
+    /// so it can be shown as the fan's current state rather than as its last known one.
+    func isLive(_ fan: NearbyFan?) -> Bool {
+        guard let fan, fan.state != nil, let date = fan.stateDate else { return false }
+        return fan.stateVia != nil || date >= listeningSince
     }
 
     /// Exact reported state and its age, or why it is unknown.

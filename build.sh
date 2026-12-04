@@ -5,7 +5,7 @@ APP="$PWD/dist/Atom Control.app"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -parse-as-library -target arm64-apple-macos13.0 src/*.swift -o "$APP/Contents/MacOS/AtomControl"
+swiftc -O -parse-as-library -target arm64-apple-macos14.0 src/*.swift -o "$APP/Contents/MacOS/AtomControl"
 swiftc -O tools/MakeIcon.swift -o "$WORK/MakeIcon" -parse-as-library
 "$WORK/MakeIcon" mac "$WORK/icon.png"
 mkdir "$WORK/AppIcon.iconset"
@@ -26,7 +26,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.0.0</string>
 <key>CFBundleVersion</key><string>2</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>Atom Control discovers your Atomberg fan and controls it directly over your local Wi-Fi.</string>
 <key>NSHumanReadableCopyright</key><string>© 2026 Mohanavenkatesh A. Not affiliated with Atomberg.</string>

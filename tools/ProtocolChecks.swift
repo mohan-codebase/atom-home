@@ -43,7 +43,16 @@ import Darwin
         check(FanCommand.speed(4).confirmed(by: state), "Confirm requested speed")
         check(!FanCommand.power(false).confirmed(by: state), "Reject unrelated confirmation")
         check(!FanCommand.brightness(50).confirmed(by: full), "Do not invent S2 brightness feedback")
-        check(!FanCommand.timer(4).confirmed(by: full), "Do not equate timer command presets with unverified broadcast units")
+        // The fan reports its timer in hours (checked on a Renesa Elite S2): the six-hour setting comes back as 6.
+        let oneHour = FanState(raw: 0x1e411), sixHours = FanState(raw: 0x6e411), none = FanState(raw: 0xe411)
+        check(oneHour.timerPreset == 1 && sixHours.timerPreset == 4 && none.timerPreset == 0 && full.timerPreset == 4, "Timer setting from the reported hours")
+        check(FanCommand.timer(4).confirmed(by: sixHours) && FanCommand.timer(1).confirmed(by: oneHour) && FanCommand.timer(0).confirmed(by: none), "The fan's report confirms a timer")
+        check(!FanCommand.timer(1).confirmed(by: FanState(raw: 0x2e411)) && !FanCommand.timer(2).confirmed(by: none), "A different timer does not confirm")
+        let timerHeard = Date(timeIntervalSince1970: 1_800_000_000)
+        check(oneHour.timerMinutesLeft(heard: timerHeard, now: timerHeard.addingTimeInterval(600)) == 50, "Time left counts down from when the report was heard")
+        check(FanState(raw: 0x0201e411).timerMinutesLeft(heard: timerHeard, now: timerHeard) == 52, "Time already used in the report is taken off")
+        check(none.timerMinutesLeft(heard: timerHeard, now: timerHeard) == nil && oneHour.timerMinutesLeft(heard: timerHeard, now: timerHeard.addingTimeInterval(3700)) == nil, "No time left without a timer or after it ends")
+        check(oneHour.timerMayBeRunning(heard: timerHeard, now: timerHeard.addingTimeInterval(3600)) && !oneHour.timerMayBeRunning(heard: timerHeard, now: timerHeard.addingTimeInterval(3800)) && !none.timerMayBeRunning(heard: timerHeard, now: timerHeard), "A timer is only left alone while it can still be running")
         for invalid in [FanCommand.speed(0), .speed(7), .timer(5), .brightness(9), .brightness(101)] {
             do { _ = try invalid.data(); check(false, "Reject invalid command") } catch {}
         }

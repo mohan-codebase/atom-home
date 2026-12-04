@@ -1,39 +1,74 @@
 'use strict';
 // Screen for Atom Control on Windows. It only shows state from the main process and sends small action messages.
+// Same screens as the iPhone, Mac and Android apps: speed ring, Power, speed and timer cards, Settings,
+// a Connecting page on a fresh open and a full-screen page when the fan can't be reached.
 
 const $ = id => document.getElementById(id);
 const send = action => window.atom.send(action);
-let S = null;            // latest state snapshot
-let dragLevel = null;    // speed under the pointer while dragging the slider
-let sheetKind = null;    // 'settings' | 'devices' | 'connect' | null
+let S = null;              // latest state snapshot
+let dragLevel = null;      // speed under the pointer while dragging the ring
+let card = null;           // 'speed' | 'timer' | 'devices' | 'connect' | null
+let cardDrag = null;       // stop under the pointer while dragging a card's track
+let settingsOpen = false;
+let timerChoice = 0;       // the fan doesn't report its timer, so this is what this PC last asked for
 
 const ICONS = {
-  wifi: '<path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path d="M8.7 15.8a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19" r=".9" fill="currentColor"/>',
-  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-  sync: '<path d="M20 11a8 8 0 0 0-14.3-4.6L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.6L20 16"/><path d="M20 20.5V16h-4.5"/>',
   bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>',
-  bulbOn: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" fill="currentColor"/>',
+  sun: '<circle cx="12" cy="12" r="3.5"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
+  go: '<path d="M9 5l7 7-7 7"/>',
   power: '<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>',
-  spinner: '<path d="M12 3a9 9 0 1 0 9 9" />',
+  wifi: '<path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path d="M8.7 15.8a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19" r=".6"/>',
+  wifiOff: '<path d="M3 3l18 18"/><path d="M2.5 9a14 14 0 0 1 4.7-3M10.5 5.1A14 14 0 0 1 21.500 9"/><path d="M5.5 12.5a9.500 9.500 0 0 1 3.600-2.200M13.800 10.100a9.500 9.500 0 0 1 4.700 2.400"/><path d="M8.700 15.800a5 5 0 0 1 4.400-1.200"/><circle cx="12" cy="19" r=".6"/>',
+  alert: '<path d="M12 4 2.500 20h19L12 4z"/><path d="M12 10v4.500M12 17.300v.2"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.300-4.600L4 8"/><path d="M4 3.500V8h4.500"/><path d="M4 13a8 8 0 0 0 14.300 4.600L20 16"/><path d="M20 20.500V16h-4.500"/>',
+  shield: '<path d="M12 3l7 3v5.500c0 4.300-2.900 7.700-7 9.500-4.100-1.800-7-5.200-7-9.500V6l7-3z"/><path d="M9 12l2.200 2.200L15.200 10"/>',
   pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+  link: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
 };
 const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const speedName = n => n === 0 ? 'Off' : n === 6 ? 'Boost' : `Speed ${n}`;
+const speedHint = n => n === 0 ? 'The fan is off. Choose a speed to turn it on.'
+  : n <= 2 ? 'Gentle breeze, quiet for sleeping' : n <= 4 ? 'Steady airflow for everyday comfort'
+  : n === 5 ? 'Strong airflow' : 'Full power, for the quickest cool-down';
+const TIMER_SHORT = ['Off', '1h', '2h', '3h', '6h'];
+const TIMER_NAMES = ['Off', '1 hour', '2 hours', '3 hours', '6 hours'];
 
-// MARK: Fan artwork (same drawing as the other apps, designed at 310 and scaled)
+// MARK: What to show, worked out from the snapshot (same rules as the other apps)
 
-const fanCanvas = $('fan');
-const ctx = fanCanvas.getContext('2d');
+function view() {
+  const fan = S.fan, state = fan && fan.state, live = !!S.live;
+  // The fan's state as shown: its live report, or (while it is reachable) its last known one, dimmed until it reports.
+  const known = live || (fan && fan.online) ? state : null;
+  const level = known && known.power ? known.speed : 0;
+  const running = !!(fan && fan.online && known && known.power);
+  let problem = 'none';
+  if (!fan) problem = S.starting ? 'none' : 'searching';
+  else if (!fan.online) problem = 'offline';
+  else if (!fan.supported && fan.series) problem = 'unsupported';
+  return {
+    fan, state, live, known, level, running, problem,
+    confirmed: live || !!S.starting,
+    pendingSpeed: S.pending && S.pending.kind === 'speed' ? S.pending.value : 0,
+    powerShown: S.pending && S.pending.kind === 'power' ? !!S.pending.value : !!(known && known.power),
+    lightOn: S.pending && S.pending.kind === 'light' ? !!S.pending.value : live && !!(state && state.light),
+    sleepOn: S.pending && S.pending.kind === 'sleep' ? !!S.pending.value : live && !!(state && state.sleep),
+    boost: running && known.speed === 6,
+    title: !fan ? 'Atom Control' : fan.manual ? `Fan at ${fan.ip}` : 'Renesa Elite',
+    connecting: !!S.freshOpen && !live,
+  };
+}
+
+// MARK: Fan mark: three flat blades in the accent colour, spinning at the reported speed
+
 const RATES = [240, 420, 660, 960, 1320, 1680];
-let phase = 0, velocity = 0, glow = 0.85, lastFrame = performance.now();
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-(function setupCanvas() {
-  const ratio = window.devicePixelRatio || 1;
-  fanCanvas.width = 250 * ratio; fanCanvas.height = 250 * ratio;
-})();
-
-function bladePath() {
+let phase = 0, velocity = 0, idlePhase = 0, lastFrame = performance.now();
+let paint = { accent: '#D4B27A', hub: '#0C0E11' };
+const BLADE = (() => {
   const p = new Path2D();
   p.moveTo(-9, -10);
   p.bezierCurveTo(-15, -40, -34, -102, -23, -114);
@@ -41,314 +76,391 @@ function bladePath() {
   p.bezierCurveTo(23, -84, 8, -44, 13, -22);
   p.quadraticCurveTo(20, 0, -9, -10);
   return p;
-}
-const BLADE = bladePath();
+})();
 
-function drawFan(now) {
+function drawMark(canvas, angle, colour) {
+  if (!canvas || canvas.offsetParent === null) return;
+  const size = canvas.clientWidth, ratio = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(size * ratio)) { canvas.width = canvas.height = Math.round(size * ratio); }
+  const c = canvas.getContext('2d'), k = size / 2 / 125;
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  c.clearRect(0, 0, size, size);
+  c.save(); c.translate(size / 2, size / 2); c.scale(k, k); c.rotate(angle * Math.PI / 180);
+  c.fillStyle = colour;
+  for (let i = 0; i < 3; i++) { c.fill(BLADE); c.rotate(Math.PI * 2 / 3); }
+  c.restore();
+  c.beginPath(); c.arc(size / 2, size / 2, Math.max(size * 0.085, 3), 0, Math.PI * 2);
+  c.fillStyle = paint.hub; c.fill(); c.lineWidth = Math.max(size * 0.02, 1); c.strokeStyle = colour; c.stroke();
+}
+
+function frame(now) {
   const elapsed = Math.min(Math.max((now - lastFrame) / 1000, 0), 1 / 15);
   lastFrame = now;
-  const state = S && S.fan && S.fan.state;
-  const running = !!(S && S.fan && S.fan.online && state && state.power);
-  const speed = state ? Math.min(Math.max(state.speed, 1), 6) : 1;
-  const light = !!(state && state.light);
-  const pace = Math.min(Math.max(Number(S && S.settings.animationPace) || 1, 0.5), 1.5);
-  if (!reduceMotion.matches) {
-    const target = running ? RATES[speed - 1] * pace : 0;
-    velocity += (target - velocity) * (1 - Math.exp(-elapsed / (running ? 0.45 : 0.9)));
-    if (Math.abs(velocity) < 0.05 && !running) velocity = 0;
-    phase = (phase + velocity * elapsed) % 360;
-  }
-  glow += ((light ? 1.12 : 0.85) - glow) * (1 - Math.exp(-elapsed / 0.4));
-
-  const ratio = fanCanvas.width / 250, k = 250 / 310;
-  const css = getComputedStyle(document.documentElement);
-  const gold = css.getPropertyValue('--gold').trim() || '#D9B87D';
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.clearRect(0, 0, 250, 250);
-  ctx.save();
-  ctx.translate(125, 125);
-
-  // Warm glow, brighter when the light is on.
-  const glowAlpha = light ? 0.32 : 0.09;
-  const radius = 150 * k * glow;
-  const g = ctx.createRadialGradient(0, 0, 5 * k, 0, 0, radius);
-  g.addColorStop(0, `rgba(217,184,125,${glowAlpha})`); g.addColorStop(1, 'rgba(217,184,125,0)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fill();
-
-  ctx.scale(k, k);
-  for (let ring = 0; ring < 4; ring++) {
-    const r = 88 + ring * 19;
-    ctx.strokeStyle = dark ? 'rgba(255,255,255,.06)' : 'rgba(23,23,26,.06)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
-    if (running) {
-      const start = (phase * 0.3 + ring * 80) * Math.PI / 180;
-      ctx.strokeStyle = `rgba(217,184,125,${0.12 - ring * 0.02})`; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(0, 0, r, start, start + 52 * Math.PI / 180); ctx.stroke();
+  if (S) {
+    const v = view();
+    const pace = Math.min(Math.max(Number(S.settings.animationPace) || 1, 0.5), 1.5);
+    if (!reduceMotion.matches) {
+      const shownSpeed = cardDrag != null && card === 'speed' ? cardDrag : dragLevel != null ? dragLevel : (v.known ? v.known.speed : 1);
+      const spinning = v.running || dragLevel != null || (cardDrag != null && card === 'speed');
+      const target = spinning ? RATES[Math.min(Math.max(shownSpeed, 1), 6) - 1] * pace : 0;
+      velocity += (target - velocity) * (1 - Math.exp(-elapsed / (spinning ? 0.45 : 0.9)));
+      if (Math.abs(velocity) < 0.05 && !spinning) velocity = 0;
+      phase = (phase + velocity * elapsed) % 360;
+      idlePhase = (idlePhase + RATES[0] * elapsed) % 360;
     }
+    drawMark($('fan'), phase, paint.accent);
+    drawMark($('cardFan'), phase, paint.accent);
+    drawMark($('problemFan'), idlePhase, paint.gold);
+    drawMark($('connectingFan'), idlePhase, paint.gold);
   }
-  ctx.rotate(phase * Math.PI / 180);
-  for (let i = 0; i < 3; i++) {
-    const grad = ctx.createLinearGradient(-30, -80, 24, -50);
-    grad.addColorStop(0, '#52361F'); grad.addColorStop(0.5, gold); grad.addColorStop(1, '#875C33');
-    ctx.fillStyle = grad; ctx.fill(BLADE);
-    ctx.strokeStyle = 'rgba(217,184,125,.4)'; ctx.lineWidth = 0.5; ctx.stroke(BLADE);
-    ctx.rotate(Math.PI * 2 / 3);
-  }
-  ctx.restore();
-
-  // Hub
-  ctx.save(); ctx.translate(125, 125);
-  const hubR = 21.5 * k;
-  ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 8 * k; ctx.shadowOffsetY = 3 * k;
-  const hub = ctx.createLinearGradient(-hubR, -hubR, hubR, hubR);
-  hub.addColorStop(0, '#3D3D3D'); hub.addColorStop(1, '#171717');
-  ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(0, 0, hubR, 0, Math.PI * 2); ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.strokeStyle = 'rgba(217,184,125,.6)'; ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = gold; ctx.beginPath(); ctx.arc(0, 0, 3 * k, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  fanCanvas.setAttribute('aria-label', running ? `Fan running at speed ${speed}` : 'Renesa Elite fan');
-  requestAnimationFrame(drawFan);
+  requestAnimationFrame(frame);
 }
-requestAnimationFrame(drawFan);
+requestAnimationFrame(frame);
 
-// MARK: Speed slider: drag up or down (or click) to pick 1–5 or Boost; sent when you let go.
+// MARK: Speed ring: six stops (1 to 5, then Boost) on an arc open at the bottom. Drag or click; sent when you let go.
 
-const slider = $('slider');
-$('bands').innerHTML = [6, 5, 4, 3, 2, 1].map(n => `<div class="band" data-step="${n}">${n === 6 ? 'B' : n}</div>`).join('');
-
-function levelAt(clientY) {
-  const box = slider.getBoundingClientRect();
-  const fraction = 1 - Math.min(Math.max((clientY - box.top) / box.height, 0), 1);
-  return Math.min(6, Math.max(1, Math.ceil(fraction * 6)));
+const R = 150, C = 160, START = 135, STEP = 54;
+const polar = (deg, r = R) => [C + r * Math.cos(deg * Math.PI / 180), C + r * Math.sin(deg * Math.PI / 180)];
+const stopAngle = n => START + (n - 1) * STEP;
+function arc(from, to) {
+  const [x0, y0] = polar(from), [x1, y1] = polar(to);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${R} ${R} 0 ${to - from > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 }
-function shownLevel() {
-  if (dragLevel != null) return dragLevel;
-  if (S && S.pending && S.pending.kind === 'speed') return S.pending.value;
-  const state = S && S.fan && S.fan.state;
-  return state && state.power ? state.speed : 0;
+$('track').setAttribute('d', arc(START, START + 270));
+$('dots').innerHTML = [1, 2, 3, 4, 5, 6].map(n => {
+  const [x, y] = polar(stopAngle(n));
+  return `<circle class="stop-dot" data-stop="${n}" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="2.6"/>`;
+}).join('');
+
+$('knob').style.display = 'none'; $('ghost').style.display = 'none';   // nothing to show until the first snapshot
+const dial = $('dial');
+function stopAt(e) {
+  const box = dial.getBoundingClientRect(), k = 320 / box.width;
+  const dx = (e.clientX - box.left) * k - C, dy = (e.clientY - box.top) * k - C;
+  let a = (Math.atan2(dy, dx) * 180 / Math.PI - START + 720) % 360;
+  if (a > 270) a = a > 315 ? 0 : 270;
+  return { stop: Math.round(a / STEP) + 1, onRing: Math.abs(Math.hypot(dx, dy) - R) < 36 };
 }
 function sendSpeed(level) {
-  const state = S && S.fan && S.fan.state;
-  if (!(state && state.power && state.speed === level)) send({ type: 'speed', value: level });
+  const v = view();
+  if (!(v.live && v.known && v.known.power && v.known.speed === level)) send({ type: 'speed', value: level });
 }
-slider.addEventListener('pointerdown', e => {
-  if (!S || !S.ready) return;
-  slider.setPointerCapture(e.pointerId); slider.classList.add('dragging');
-  dragLevel = levelAt(e.clientY); render();
+dial.addEventListener('pointerdown', e => {
+  if (!S || !S.ready || e.target.closest('button')) return;
+  const hit = stopAt(e);
+  if (!hit.onRing) return;
+  dial.setPointerCapture(e.pointerId);
+  dragLevel = hit.stop; render();
 });
-slider.addEventListener('pointermove', e => {
+dial.addEventListener('pointermove', e => {
   if (dragLevel == null) return;
-  const next = levelAt(e.clientY);
+  const next = stopAt(e).stop;
   if (next !== dragLevel) { dragLevel = next; render(); }
 });
-function endDrag(e, cancel) {
+function endDial(cancel) {
   if (dragLevel == null) return;
-  const chosen = cancel ? null : levelAt(e.clientY);
-  dragLevel = null; slider.classList.remove('dragging');
-  if (chosen) sendSpeed(chosen);
+  const chosen = dragLevel; dragLevel = null;
+  if (!cancel) sendSpeed(chosen);
   render();
 }
-slider.addEventListener('pointerup', e => endDrag(e, false));
-slider.addEventListener('pointercancel', e => endDrag(e, true));
-slider.addEventListener('keydown', e => {
-  if (!S || !S.ready) return;
-  const current = Math.max(shownLevel(), 1);
-  if ((e.key === 'ArrowUp' || e.key === 'ArrowRight') && current < 6) { sendSpeed(current + 1); e.preventDefault(); }
-  if ((e.key === 'ArrowDown' || e.key === 'ArrowLeft') && current > 1) { sendSpeed(current - 1); e.preventDefault(); }
-});
-
-// MARK: Pills
-
-function pill(button, { icon, title, detail, style = '', busy = false, disabled = false }) {
-  const html = `<span class="icon">${busy ? svg('spinner').replace('<svg', '<svg class="spin"') : svg(icon)}</span>` +
-               `<span class="text"><span class="title">${esc(title)}</span><span class="detail">${esc(detail)}</span></span>`;
-  if (button.dataset.html !== html) { button.innerHTML = html; button.dataset.html = html; }
-  button.className = `pill ${style}`.trim();
-  button.disabled = disabled || busy;
-  button.setAttribute('aria-label', `${title}, ${detail}`);
-}
-
-$('linkPill').onclick = () => {
-  if (!S) return;
-  if (!S.fan) openSheet('connect');
-  else if (!S.fan.online || S.reconnecting) send({ type: 'connect' });
-  else send({ type: 'sync' });
-};
-$('syncPill').onclick = () => send({ type: 'sync' });
-$('lightPill').onclick = () => send({ type: 'light' });
-$('powerPill').onclick = () => { const st = S && S.fan && S.fan.state; send({ type: 'power', value: !(st && st.power) }); };
-$('summary').onclick = () => openSheet(S && S.fan ? 'devices' : 'connect');
-$('openSettings').onclick = () => openSheet('settings');
-$('fanPicker').onchange = e => send({ type: 'select', value: e.target.value });
+dial.addEventListener('pointerup', () => endDial(false));
+dial.addEventListener('pointercancel', () => endDial(true));
 
 // MARK: Main screen
 
 function render() {
   if (!S) return;
-  const fan = S.fan, state = fan && fan.state;
-  $('dot').classList.toggle('on', !!(fan && fan.online));
-  $('summaryText').textContent = S.connectionSummary;
+  const v = view();
+  const css = getComputedStyle(document.body);
+  document.body.classList.toggle('boost', v.boost);
+  document.body.classList.toggle('off', !v.running);
+  paint = { accent: css.getPropertyValue('--accent').trim(), gold: css.getPropertyValue('--gold').trim(), hub: css.getPropertyValue('--hub').trim() };
 
-  const picker = $('fanPicker');
-  picker.hidden = S.fans.length < 2;
-  if (!picker.hidden) {
-    const html = S.fans.map(f => `<option value="${esc(f.id)}">${esc(f.label)}</option>`).join('');
-    if (picker.dataset.html !== html) { picker.innerHTML = html; picker.dataset.html = html; }
-    if (fan) picker.value = fan.id;
+  $('title').textContent = v.title;
+  const shown = dragLevel != null ? dragLevel : v.level;
+  const word = !v.fan ? '' : dragLevel != null ? (shown === 6 ? 'Boost' : String(shown))
+    : !v.known ? '—' : !v.known.power ? 'Off' : v.known.speed === 6 ? 'Boost' : String(v.known.speed);
+  $('glyph').textContent = word;
+  $('glyph').classList.toggle('word', word.length > 1);
+  $('glyphLabel').textContent = !v.fan ? '' : word.length > 1 || word === '—' ? (v.known || dragLevel != null ? '' : 'Unknown') : 'SPEED';
+  dial.classList.toggle('dim', !v.confirmed && dragLevel == null);
+  dial.classList.toggle('disabled', !S.ready);
+  dial.setAttribute('aria-valuenow', String(Math.max(shown, 1)));
+  dial.setAttribute('aria-valuetext', v.known || dragLevel != null ? speedName(shown) : 'Unknown');
+
+  $('fill').setAttribute('d', shown > 1 ? arc(START, stopAngle(shown)) : '');
+  const knob = $('knob');
+  knob.style.display = shown > 0 ? '' : 'none';
+  if (shown > 0) { const [x, y] = polar(stopAngle(shown)); knob.setAttribute('cx', x); knob.setAttribute('cy', y); }
+  const ghost = $('ghost'), waiting = v.pendingSpeed > 0 && v.pendingSpeed !== shown;
+  ghost.style.display = waiting ? '' : 'none';
+  if (waiting) { const [x, y] = polar(stopAngle(v.pendingSpeed)); ghost.setAttribute('cx', x); ghost.setAttribute('cy', y); }
+  for (const d of document.querySelectorAll('.stop-dot')) d.classList.toggle('in', Number(d.dataset.stop) < shown);
+
+  $('dot').classList.toggle('on', !!(v.fan && v.fan.online));
+  $('connText').textContent = S.starting && !v.live ? 'Connecting…' : S.connectionSummary;
+  let note = S.message;
+  if (!S.starting && v.fan && v.fan.online && v.state && !v.live && v.fan.lastReport) {
+    const what = !v.state.power ? 'off' : v.state.speed === 6 ? 'on Boost' : `on speed ${v.state.speed}`;
+    note = `Last known: ${what}, ${v.fan.lastReport}. It updates as soon as the fan reports.`;
   }
+  $('note').hidden = !note; $('note').textContent = note || '';
 
-  const level = shownLevel();
-  const headline = state || dragLevel != null ? (level === 0 ? 'Off' : level === 6 ? 'Boost' : `Speed ${level}`) : '';
-  $('headline').textContent = headline;
-  $('headline').hidden = !headline;
-  const line = S.statusLine;
-  $('statusLine').hidden = !line; $('statusLine').textContent = line || '';
-  $('lines').hidden = !!line || !state;
-  $('doing').textContent = state ? (state.power ? (state.sleep ? 'Sleep mode' : '') : 'Fan off') : '';
-  $('changed').textContent = (fan && fan.changed) || '';
-  $('message').hidden = !S.message; $('message').textContent = S.message || '';
+  const power = $('power');
+  power.classList.toggle('on', v.powerShown);
+  power.disabled = !S.ready;
+  power.setAttribute('aria-pressed', String(v.powerShown));
 
-  slider.classList.toggle('off', !S.ready);
-  slider.setAttribute('aria-valuenow', String(Math.max(level, 1)));
-  slider.setAttribute('aria-valuetext', headline || 'Unknown');
-  $('sliderFill').style.height = `${(level / 6) * 100}%`;
-  for (const band of document.querySelectorAll('.band')) {
-    const step = Number(band.dataset.step);
-    band.classList.toggle('filled', step <= level);
-    band.classList.toggle('current', step === level);
-  }
-
-  const linked = fan && fan.online && !S.reconnecting;
-  if (linked) pill($('linkPill'), { icon: 'check', title: 'Connected', detail: 'Ready', style: 'success' });
-  else pill($('linkPill'), { icon: 'wifi', title: S.reconnecting ? 'Connecting' : 'Connect', detail: fan ? 'Fan offline' : 'Find your fan',
-                             style: 'gold', busy: S.reconnecting });
-  pill($('syncPill'), { icon: 'sync', title: S.syncing ? 'Syncing' : 'Sync',
-                        detail: S.syncing ? 'Asking devices' : S.needsSync ? 'Devices differ' : 'Up to date',
-                        style: S.needsSync ? 'outline' : '', busy: S.syncing });
-  const lightOn = !!(state && state.light), powerOn = !!(state && state.power);
-  const brightness = Number(S.settings.lightBrightness) || 100;
-  pill($('lightPill'), { icon: lightOn ? 'bulbOn' : 'bulb', title: 'Light', detail: lightOn ? `On · ${brightness}%` : 'Off',
-                         style: lightOn ? 'gold' : '', disabled: !S.ready });
-  pill($('powerPill'), { icon: 'power', title: 'Power', detail: powerOn ? 'On' : 'Off', style: powerOn ? 'gold' : '', disabled: !S.ready });
-
-  if (sheetKind) renderSheet();
+  if (v.known && !v.known.power) timerChoice = 0;
+  renderPages(v);
+  if (settingsOpen) renderSettings(v);
+  if (card) renderCard(v);
 }
 
-// MARK: Sheets (Settings, connected devices, connect)
+// MARK: Connecting and problem pages
 
-function openSheet(kind) { sheetKind = kind; $('sheet').hidden = false; renderSheet(true); $('sheetDone').focus({ focusVisible: false }); }
-function closeSheet() { sheetKind = null; $('sheet').hidden = true; }
-$('sheetDone').onclick = closeSheet;
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetKind) closeSheet(); });
-
-const section = (title, body, note) =>
-  `<p class="section-title">${esc(title)}</p><div class="card">${body}</div>${note ? `<p class="note">${esc(note)}</p>` : ''}`;
-const row = (key, value, extra = '') => `<div class="row"><span>${esc(key)}</span><span class="value ${extra}">${esc(value)}</span></div>`;
-
-function fanStatus() {
-  const fan = S.fan, st = fan && fan.state;
-  if (!fan) return section('Fan', row('Connection', 'Searching'));
-  return section('Fan', [
-    row('Connection', fan.online ? (fan.manual ? 'Manual' : fan.relayed ? 'Through another device' : 'Connected') : `Offline · seen ${fan.lastSeen}`),
-    row('Last fan report', fan.lastReport || 'None yet'),
-    row('Power', st ? (st.power ? 'On' : 'Off') : '—'),
-    row('Speed', st ? (st.speed === 6 ? 'Boost' : `${st.speed} of 5`) : '—'),
-    row('Light', st ? (st.light ? 'On' : 'Off') : '—'),
-    row('Sleep mode', st ? (st.sleep ? 'On' : 'Off') : '—'),
-    row('Model', fan.series ? `Renesa Elite ${fan.series}` : 'Unknown'),
-    row('IP address', fan.ip),
-    row('Device', fan.manual ? 'Manual' : `…${fan.id.slice(-4).toUpperCase()}`),
-  ].join(''));
+function renderPages(v) {
+  $('connecting').hidden = !v.connecting;
+  $('connectingText').textContent = v.fan ? `to ${v.title}` : 'Looking for your fan on this Wi-Fi';
+  const show = v.problem !== 'none' && !v.connecting;
+  $('problem').hidden = !show;
+  if (!show) return;
+  const fan = v.fan, kind = v.problem;
+  $('problemName').textContent = fan ? v.title : 'Atom Control';
+  $('problemFan').hidden = kind !== 'searching';
+  const icon = $('problemIcon');
+  icon.hidden = kind === 'searching';
+  icon.className = `badge-icon ${kind === 'unsupported' ? 'warn' : ''}`;
+  const iconHTML = kind === 'offline' ? svg('wifiOff') : svg('alert');
+  if (icon.dataset.html !== iconHTML) { icon.innerHTML = iconHTML; icon.dataset.html = iconHTML; }
+  const busy = S.reconnecting;
+  const copy = {
+    searching: ['Looking for your fan', S.message || 'It usually appears within a few seconds. If it doesn’t, check these:'],
+    offline: [busy ? 'Reconnecting…' : 'Fan is offline', `Last seen ${fan ? fan.lastSeen : ''}. Atom Control reconnects by itself when the fan is back.`],
+    unsupported: ['This fan isn’t supported', `Atom Control works with Renesa Elite series S1, S2 and S3. This fan is series ${fan && fan.series ? fan.series : '?'}.`],
+  }[kind];
+  $('problemTitle').textContent = copy[0];
+  $('problemText').textContent = copy[1];
+  const tips = kind === 'unsupported' ? [] : [
+    ['power', 'Fan switched on at the wall'], ['wifi', 'This PC on the same Wi-Fi as the fan'],
+    kind === 'searching' ? ['shield', 'Windows Firewall allows Atom Control on private networks'] : ['refresh', 'Router not restarting'],
+  ];
+  const tipsHTML = tips.map(([i, t]) => `<div class="tip">${svg(i)}<span>${esc(t)}</span></div>`).join('');
+  if ($('tips').dataset.html !== tipsHTML) { $('tips').innerHTML = tipsHTML; $('tips').dataset.html = tipsHTML; }
+  const primary = $('problemPrimary'), second = $('problemSecond');
+  primary.hidden = kind === 'unsupported';
+  primary.textContent = kind === 'searching' ? 'Connect by IP address' : busy ? 'Reconnecting…' : 'Try again';
+  primary.disabled = kind === 'offline' && busy;
+  second.hidden = kind === 'searching' || (kind === 'unsupported' && S.fans.length < 2);
+  second.textContent = kind === 'offline' ? 'Connect by IP address' : 'Choose another fan';
 }
+$('problemPrimary').onclick = () => { if (view().problem === 'searching') openCard('connect'); else send({ type: 'connect' }); };
+$('problemSecond').onclick = () => openCard(view().problem === 'offline' ? 'connect' : 'devices');
+$('problemSettings').onclick = () => openSettings();
 
-function devicesSection() {
-  const me = `<div class="row"><span class="check">${svg('pc')}${esc(S.deviceName)}</span><span class="value">This PC</span></div>`;
-  const others = S.peers.map(p => `<div class="row"><span class="check">${svg(p.platform === 'Mac' || p.platform === 'Windows' ? 'pc' : 'phone')}${esc(p.name)}</span><span class="value">${esc(p.platform)}</span></div>`).join('');
-  return section(`Connected devices · ${S.peers.length + 1}`, me + others,
-    S.presenceError || 'Counts Atom Control apps on this Wi-Fi that are open and using this fan. The Atomberg Home app and the remote can’t be seen by the fan’s local protocol.');
-}
+// MARK: Settings
 
-function settingsBody() {
-  const st = S.fan && S.fan.state, set = S.settings, ready = S.ready;
-  const brightness = Number(set.brightness ?? set.lightBrightness) || 100;
-  const theme = set.appearance || 'system';
+const row = (icon, label, tail, attrs = '') => `<div class="row" ${attrs}>${svg(icon)}<span class="label">${label}</span>${tail}</div>`;
+const toggle = (id, label, on, enabled = true) =>
+  `<button type="button" class="toggle" id="${id}" role="switch" aria-label="${esc(label)}" aria-checked="${!!on}" ${enabled ? '' : 'disabled'}></button>`;
+const group = (title, body, note) =>
+  `<p class="group-title">${esc(title)}</p><div class="group">${body}</div>${note ? `<p class="group-note">${esc(note)}</p>` : ''}`;
+const segmented = (name, options, current) => `<div class="segmented" data-name="${name}">` +
+  options.map(([value, label]) => `<button type="button" data-value="${value}" class="${String(value) === String(current) ? 'on' : ''}">${label}</button>`).join('') + '</div>';
+
+function settingsHTML(v) {
+  const set = S.settings, ready = S.ready;
+  const brightness = Number(set.lightBrightness) || 100;
   const pace = Number(set.animationPace) || 1;
-  const segmented = (name, options, current) => `<div class="segmented" data-name="${name}">` +
-    options.map(([value, label]) => `<button type="button" data-value="${value}" class="${String(value) === String(current) ? 'on' : ''}">${label}</button>`).join('') + '</div>';
-  return fanStatus() + devicesSection() +
-    section('Sleep, light & timer',
-      `<div class="row"><span>Sleep mode</span><button type="button" class="toggle" id="sleepToggle" role="switch" aria-label="Sleep mode" aria-checked="${!!(st && st.sleep)}" ${ready ? '' : 'disabled'}></button></div>` +
-      `<div class="row stack"><span>Light brightness</span><div class="range-row"><input type="range" id="brightness" min="10" max="100" step="10" value="${brightness}" aria-label="Light brightness" ${ready ? '' : 'disabled'}><span id="brightnessValue">${brightness}%</span></div></div>` +
-      `<div class="row stack"><span>Turn off after</span><div class="range-row">${segmented('timer', [[0, 'Off'], [1, '1h'], [2, '2h'], [3, '3h'], [4, '6h']], window.timerChoice || 0)}<button type="button" class="button quiet" id="setTimer" ${ready ? '' : 'disabled'}>Set</button></div></div>`,
-      'Sleep mode is confirmed by the fan. Brightness and timer are sent to the fan but not confirmed by it.') +
-    section('Connection',
-      `<div class="row"><input type="text" id="manualIP" placeholder="Fan IP address, e.g. 192.168.1.50" value="${esc(set.manualIP || '')}" aria-label="Fan IP address"><button type="button" class="button" id="manualConnect">Connect</button></div>` +
-      `<div class="row"><span>Share this PC’s name</span><button type="button" class="toggle" id="shareName" role="switch" aria-label="Share this PC’s name" aria-checked="${set.shareDeviceName !== false}"></button></div>`,
-      'Use this if your fan isn’t found automatically. Your router shows its IP address. Other Atom Control devices see your name only on the Wi-Fi where your fan is.') +
-    section('Appearance',
-      `<div class="row stack"><span>Theme</span>${segmented('appearance', [['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], theme)}</div>` +
-      `<div class="row stack"><span>Animation pace</span><div class="range-row"><input type="range" id="pace" min="0.5" max="1.5" step="0.1" value="${pace}" aria-label="Animation pace"><span id="paceValue">${pace.toFixed(1)}×</span></div></div>`,
+  return group('Fan',
+      row('bulb', 'Light', toggle('lightToggle', 'Light', v.lightOn, ready)) +
+      `<div class="row ${v.lightOn && ready ? '' : 'dim'}">${svg('sun')}<span class="label">Brightness<span class="sub">Used when the light is on</span></span><span class="value" id="brightnessValue">${brightness}%</span></div>` +
+      `<div class="range-row"><input type="range" id="brightness" min="10" max="100" step="10" value="${brightness}" aria-label="Light brightness" ${v.lightOn && ready ? '' : 'disabled'}></div>` +
+      row('moon', 'Sleep mode', toggle('sleepToggle', 'Sleep mode', v.sleepOn, ready)) +
+      `<button type="button" class="row" id="timerRow" ${ready ? '' : 'disabled'}>${svg('timer')}<span class="label">Timer</span><span class="value">${TIMER_NAMES[timerChoice]}</span>${svg('go').replace('<svg', '<svg class="go"')}</button>`,
+      'The fan reports its state only when something changes. Light and sleep show its report; brightness and the timer are sent but not confirmed.') +
+    group('Appearance',
+      `<div class="block"><span>Theme</span>${segmented('appearance', [['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], set.appearance || 'system')}</div>` +
+      `<div class="block"><span>Fan animation speed</span><input type="range" id="pace" min="0.5" max="1.5" step="0.1" value="${pace}" aria-label="Animation pace"></div>`,
       'Automatic follows your Windows light or dark setting. Animation is visual only and doesn’t change motor speed.') +
-    section('About',
-      `<div class="about"><img src="icon.png" alt=""><div><b>Atom Control</b><div class="muted">Version ${esc(S.version)} for Windows</div></div></div>` +
-      row('Developer', 'Mohanavenkatesh A') +
-      `<div class="row"><span>Support</span><button type="button" class="link" id="support">mohanavenkatesh.a@icloud.com</button></div>` +
-      `<div class="row stack"><span>Supported fans</span><span class="muted">Atomberg Renesa Elite · S1, S2, S3</span></div>`) +
-    section('Privacy', '<p style="padding:10px 0">No account, cloud service or analytics. Atom Control talks only to fans and other Atom Control apps on your local Wi-Fi, and stores nothing but your settings on this device.</p>',
-      'Independent app. Not affiliated with or endorsed by Atomberg. Atomberg and Renesa are trademarks of their respective owners. © 2026 Mohanavenkatesh A. All rights reserved.');
+    group('Connection',
+      row('pc', 'Share this PC’s name', toggle('shareName', 'Share this PC’s name', set.shareDeviceName !== false)) +
+      `<button type="button" class="row" id="connectRow">${svg('link')}<span class="label">Connect by IP address</span>${svg('go').replace('<svg', '<svg class="go"')}</button>`,
+      'Other Atom Control devices see your PC’s name only on the Wi-Fi where your fan is.') +
+    group('About',
+      `<div class="about"><img src="icon.png" alt=""><div><b>Atom Control</b><small>Version ${esc(S.version)} for Windows</small></div></div>` +
+      `<div class="kv"><span>Developer</span><span>Mohanavenkatesh A</span></div>` +
+      `<div class="kv"><span>Support</span><button type="button" class="linkish" id="support">Email support</button></div>` +
+      `<div class="kv"><span>Supported fans</span><span>Renesa Elite · S1, S2, S3</span></div>`,
+      'No account, cloud service or analytics. Atom Control talks only to fans and other Atom Control apps on your local Wi-Fi. ' +
+      'Independent app, not affiliated with or endorsed by Atomberg. © 2026 Mohanavenkatesh A.');
 }
 
-function connectBody() {
-  const set = S.settings;
-  return section('Automatic',
-    ['Fan powered on at the wall switch', 'This PC on the same Wi-Fi as the fan', 'Windows Firewall allows Atom Control on private networks']
-      .map(t => `<div class="row"><span class="check">${svg('check')}${esc(t)}</span></div>`).join(''),
-    S.fan ? S.connectionSummary : 'Atom Control is looking for your fan now. It usually appears within a few seconds.') +
-    section('Or enter the fan’s IP address',
-      `<div class="row"><input type="text" id="manualIP" placeholder="e.g. 192.168.1.50" value="${esc(set.manualIP || '')}" aria-label="Fan IP address"><button type="button" class="button" id="manualConnect">Connect</button></div>`,
-      S.message || 'Your router’s app or Atom Control on another device shows the fan’s IP address.');
-}
-
-function renderSheet(fresh) {
-  const titles = { settings: 'Settings', devices: 'Connected devices', connect: 'Connect to your fan' };
-  $('sheetTitle').textContent = titles[sheetKind];
-  const body = $('sheetBody');
-  // Don't rebuild while the user is typing or dragging inside the sheet; refresh the moment they stop.
+function renderSettings(v, fresh) {
+  const body = $('settingsBody');
   const active = document.activeElement;
-  if (!fresh && active && body.contains(active) && (active.tagName === 'INPUT')) return;
+  if (!fresh && active && body.contains(active) && active.tagName === 'INPUT') return;   // don't rebuild under a drag
+  const html = settingsHTML(v);
+  if (body.dataset.html === html) { if (fresh) body.scrollTop = 0; return; }   // reopened: start at the top again
   const scroll = body.scrollTop;
-  body.innerHTML = sheetKind === 'settings' ? settingsBody() : sheetKind === 'devices' ? devicesSection() + fanStatus() : connectBody();
+  body.innerHTML = html; body.dataset.html = html;
   body.scrollTop = fresh ? 0 : scroll;
-  wireSheet();
-}
-
-function wireSheet() {
   const on = (id, event, fn) => { const el = $(id); if (el) el.addEventListener(event, fn); };
+  on('lightToggle', 'click', () => send({ type: 'light' }));
   on('sleepToggle', 'click', e => send({ type: 'sleep', value: e.currentTarget.getAttribute('aria-checked') !== 'true' }));
   on('brightness', 'input', e => { $('brightnessValue').textContent = `${e.target.value}%`; });
   on('brightness', 'change', e => { send({ type: 'brightness', value: Number(e.target.value) }); e.target.blur(); });
-  on('setTimer', 'click', () => send({ type: 'timer', value: window.timerChoice || 0 }));
-  on('manualConnect', 'click', () => { const ip = $('manualIP').value; $('manualIP').blur(); send({ type: 'manual', value: ip }); });
-  on('manualIP', 'keydown', e => { if (e.key === 'Enter') $('manualConnect').click(); });
+  on('timerRow', 'click', () => openCard('timer'));
+  on('connectRow', 'click', () => openCard('connect'));
   on('shareName', 'click', e => send({ type: 'setting', key: 'shareDeviceName', value: e.currentTarget.getAttribute('aria-checked') !== 'true' }));
-  on('pace', 'input', e => { $('paceValue').textContent = `${Number(e.target.value).toFixed(1)}×`; });
   on('pace', 'change', e => { send({ type: 'setting', key: 'animationPace', value: Number(e.target.value) }); e.target.blur(); });
   on('support', 'click', () => send({ type: 'support' }));
-  for (const group of document.querySelectorAll('#sheetBody .segmented')) {
-    group.addEventListener('click', e => {
-      const button = e.target.closest('button'); if (!button) return;
-      if (group.dataset.name === 'timer') { window.timerChoice = Number(button.dataset.value); renderSheet(); }
-      else send({ type: 'setting', key: 'appearance', value: button.dataset.value });
-    });
+  for (const g of body.querySelectorAll('.segmented')) {
+    g.addEventListener('click', e => { const b = e.target.closest('button'); if (b) send({ type: 'setting', key: 'appearance', value: b.dataset.value }); });
   }
 }
+function openSettings() { settingsOpen = true; $('settings').hidden = false; renderSettings(view(), true); }
+function closeSettings() { settingsOpen = false; $('settings').hidden = true; }
+$('settingsBack').onclick = closeSettings;
+$('openSettings').onclick = openSettings;
+
+// MARK: Cards: speed, timer, devices and connect
+
+const INSET = 22;
+function stopsHTML(count, labels, chosen, enabled) {
+  const pos = i => `calc(${INSET}px + (100% - ${2 * INSET}px) * ${i / (count - 1)})`;
+  return { html: `<div class="stops ${enabled ? '' : 'disabled'}" id="stops" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="${count - 1}">` +
+      labels.map(() => '<i></i>').join('') + '<b id="stopKnob"></b></div>' +
+      `<div class="stop-labels" id="stopLabels">${labels.map((l, i) => `<span class="${i === chosen ? 'on' : ''}">${esc(l)}</span>`).join('')}</div>`, pos };
+}
+/** Positions are set from script (the page's security policy allows no inline styles). */
+function placeStops(count, chosen, hidden) {
+  const pos = i => `calc(${INSET}px + (100% - ${2 * INSET}px) * ${i / (count - 1)})`;
+  document.querySelectorAll('#stops i').forEach((el, i) => { el.style.left = pos(i); });
+  document.querySelectorAll('#stopLabels span').forEach((el, i) => { el.style.left = pos(i); el.classList.toggle('on', i === chosen); });
+  const knob = $('stopKnob');
+  if (knob) { knob.style.left = pos(Math.max(chosen, 0)); knob.style.display = hidden ? 'none' : ''; }
+}
+function wireStops(count, enabled, pick) {
+  const el = $('stops');
+  if (!el) return;
+  const at = e => {
+    const box = el.getBoundingClientRect();
+    const f = (e.clientX - box.left - INSET) / (box.width - 2 * INSET);
+    return Math.min(count - 1, Math.max(0, Math.round(f * (count - 1))));
+  };
+  el.addEventListener('pointerdown', e => { if (!enabled()) return; el.setPointerCapture(e.pointerId); el.classList.add('dragging'); cardDrag = at(e) ; renderCard(view()); });
+  el.addEventListener('pointermove', e => { if (cardDrag == null) return; const n = at(e); if (n !== cardDrag) { cardDrag = n; renderCard(view()); } });
+  const end = cancel => { if (cardDrag == null) return; const n = cardDrag; cardDrag = null; el.classList.remove('dragging'); if (!cancel) pick(n); renderCard(view()); };
+  el.addEventListener('pointerup', () => end(false));
+  el.addEventListener('pointercancel', () => end(true));
+}
+
+function fanRows(v) {
+  const fan = v.fan, st = v.known;
+  if (!fan) return '<div class="kv"><span>Connection</span><span>Searching</span></div>';
+  const kv = (k, val) => `<div class="kv"><span>${esc(k)}</span><span>${esc(val)}</span></div>`;
+  return kv('Connection', fan.online ? (fan.manual ? 'Manual' : fan.relayed ? 'Through another device' : 'Connected') : `Offline · seen ${fan.lastSeen}`) +
+    kv('Last fan report', fan.lastReport || 'None yet') +
+    kv('Power', st ? (st.power ? 'On' : 'Off') : '—') + kv('Speed', st ? (st.speed === 6 ? 'Boost' : `${st.speed} of 5`) : '—') +
+    kv('Light', st ? (st.light ? 'On' : 'Off') : '—') + kv('Sleep mode', st ? (st.sleep ? 'On' : 'Off') : '—') +
+    kv('Model', fan.series ? `Renesa Elite ${fan.series}` : 'Unknown') + kv('IP address', fan.ip);
+}
+
+function cardShell(v) {
+  if (card === 'speed') {
+    return '<div class="grab"></div><div class="card-head"><canvas id="cardFan" class="card-fan"></canvas>' +
+      '<div><div class="kicker">Fan speed</div><div class="card-name" id="cardName"></div><div class="card-hint" id="cardHint"></div></div></div>' +
+      stopsHTML(6, ['1', '2', '3', '4', '5', 'Boost'], -1, S.ready).html +
+      '<button type="button" class="wide primary" id="cardDone">Done</button>';
+  }
+  if (card === 'timer') {
+    return `<div class="grab"></div><div class="card-head"><div class="card-icon">${svg('timer')}</div>` +
+      '<div><div class="kicker">Turn off after</div><div class="card-name" id="cardName"></div><div class="card-hint" id="cardHint"></div></div></div>' +
+      stopsHTML(5, TIMER_SHORT, timerChoice, S.ready).html +
+      '<button type="button" class="wide primary" id="cardDone">Done</button>';
+  }
+  if (card === 'devices') {
+    return '<div class="grab"></div><div class="card-title" id="cardName"></div><div class="group" id="deviceRows"></div>' +
+      '<p class="group-note" id="deviceNote"></p><p class="group-title">Fan</p><div class="group" id="fanRows"></div>' +
+      '<div class="two"><button type="button" class="wide" id="cardSync">Sync</button><button type="button" class="wide primary" id="cardDone">Done</button></div>';
+  }
+  return `<div class="grab"></div><div class="card-title">Connect by IP address</div>` +
+    `<input class="field" type="text" id="manualIP" inputmode="decimal" placeholder="e.g. 192.168.1.50" value="${esc(S.settings.manualIP || '')}" aria-label="Fan IP address">` +
+    '<p class="group-note" id="connectNote"></p>' +
+    '<div class="two"><button type="button" class="wide" id="cardDone">Cancel</button><button type="button" class="wide primary" id="manualConnect">Connect</button></div>';
+}
+
+function renderCard(v) {
+  const el = $('card');
+  if (el.dataset.kind !== card) {
+    el.dataset.kind = card; el.innerHTML = cardShell(v);
+    $('cardDone').onclick = closeCard;
+    if (card === 'speed') wireStops(6, () => S.ready, n => sendSpeed(n + 1));
+    if (card === 'timer') wireStops(5, () => S.ready, n => { timerChoice = n; send({ type: 'timer', value: n }); });
+    if (card === 'devices') $('cardSync').onclick = () => send({ type: 'sync' });
+    if (card === 'connect') {
+      const go = () => { const ip = $('manualIP').value; send({ type: 'manual', value: ip }); connectTried = true; };
+      $('manualConnect').onclick = go;
+      $('manualIP').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+      setTimeout(() => $('manualIP') && $('manualIP').focus(), 50);
+    }
+  }
+  if (card === 'speed') {
+    const waiting = v.pendingSpeed > 0 && v.pendingSpeed !== v.level;
+    const target = cardDrag != null ? cardDrag + 1 : waiting ? v.pendingSpeed : v.level;
+    $('cardName').textContent = speedName(target); $('cardHint').textContent = speedHint(target);
+    placeStops(6, target - 1, target === 0);
+  } else if (card === 'timer') {
+    const target = cardDrag != null ? cardDrag : timerChoice;
+    $('cardName').textContent = target === 0 ? 'No timer' : TIMER_NAMES[target];
+    $('cardHint').textContent = target === 0 ? 'The fan keeps running until you turn it off.' : 'The fan doesn’t report its timer, so this shows what this PC last asked for.';
+    placeStops(5, target, false);
+  } else if (card === 'devices') {
+    $('cardName').textContent = v.title;
+    const me = `<div class="kv"><span class="who">${svg('pc')}${esc(S.deviceName)}</span><span>This PC</span></div>`;
+    const others = S.peers.map(p => `<div class="kv"><span class="who">${svg(p.platform === 'Mac' || p.platform === 'Windows' ? 'pc' : 'phone')}${esc(p.name)}</span><span>${esc(p.platform)}</span></div>`).join('');
+    const rows = me + others;
+    if ($('deviceRows').dataset.html !== rows) { $('deviceRows').innerHTML = rows; $('deviceRows').dataset.html = rows; }
+    $('deviceNote').textContent = S.presenceError || 'Atom Control apps on this Wi-Fi that are open and using this fan. The Atomberg Home app and the remote can’t be seen.';
+    const fr = fanRows(v);
+    if ($('fanRows').dataset.html !== fr) { $('fanRows').innerHTML = fr; $('fanRows').dataset.html = fr; }
+    $('cardSync').textContent = S.syncing ? 'Syncing…' : 'Sync'; $('cardSync').disabled = S.syncing;
+  } else {
+    $('connectNote').textContent = (connectTried && S.message) || 'Your router’s app, or Atom Control on another device, shows the fan’s IP address.';
+  }
+}
+let connectTried = false;
+function openCard(kind) { card = kind; cardDrag = null; connectTried = false; $('card').dataset.kind = ''; $('scrim').hidden = false; renderCard(view()); }
+function closeCard() { card = null; cardDrag = null; $('scrim').hidden = true; $('card').dataset.kind = ''; $('card').innerHTML = ''; }
+function closeAll() { closeCard(); closeSettings(); }
+$('scrim').addEventListener('pointerdown', e => { if (e.target === $('scrim')) closeCard(); });
+$('openSpeed').onclick = () => openCard('speed');
+$('title').onclick = () => openCard('devices');
+$('conn').onclick = () => openCard('devices');
+$('power').onclick = () => send({ type: 'power' });
+
+// MARK: Keyboard: Space is Power, 1 to 6 set the speed, the arrows step it, L is the light, Escape closes
+
+document.addEventListener('keydown', e => {
+  if (!S) return;
+  if (e.key === 'Escape') { if (card) closeCard(); else if (settingsOpen) closeSettings(); return; }
+  const t = e.target;
+  if (card || settingsOpen || e.ctrlKey || e.altKey || e.metaKey || (t && (t.tagName === 'INPUT' || t.tagName === 'BUTTON'))) return;
+  const v = view();
+  if (!S.ready || v.problem !== 'none' || v.connecting) return;
+  if (e.key === ' ') { send({ type: 'power' }); e.preventDefault(); }
+  else if (e.key === 'l' || e.key === 'L') send({ type: 'light' });
+  else if (/^[1-6]$/.test(e.key)) sendSpeed(Number(e.key));
+  else if ((e.key === 'ArrowUp' || e.key === 'ArrowRight') && v.level < 6) { sendSpeed(Math.max(v.pendingSpeed, v.level) + 1 > 6 ? 6 : Math.max(v.pendingSpeed, v.level) + 1); e.preventDefault(); }
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowLeft') && v.level > 1) { sendSpeed((v.pendingSpeed || v.level) - 1 < 1 ? 1 : (v.pendingSpeed || v.level) - 1); e.preventDefault(); }
+});
 
 window.atom.onState(state => {
-  const wasConnecting = sheetKind === 'connect' && !(S && S.fan && S.fan.online);
+  const wasWaiting = card === 'connect' && !(S && S.fan && S.fan.online);
   S = state;
-  if (wasConnecting && S.fan && S.fan.online && !S.fan.manual) closeSheet();   // found it: back to the controls
+  if (wasWaiting && S.fan && S.fan.online && !S.fan.manual) closeCard();   // found it: back to the controls
   render();
 });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render());
 window.atom.ready();

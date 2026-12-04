@@ -3,12 +3,10 @@ import AppKit
 
 private let gold = Color(red: 0.85, green: 0.72, blue: 0.49)
 
-/// Opens the standard macOS Settings window (same as ⌘,). Works on macOS 13 and later.
+/// Shows the Settings page inside the main window. Callers open the window first if it may be closed.
 @MainActor func openSettingsWindow() {
     NSApp.activate(ignoringOtherApps: true)
-    if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
-        NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
-    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NotificationCenter.default.post(name: .openAtomSettings, object: nil) }
 }
 
 /// Standard About panel with production details, shown from the app menu.

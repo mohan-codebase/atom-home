@@ -10,10 +10,23 @@ public final class FanProtocol {
     }
     public static final class State {
         public boolean power, light, sleep;
-        public int speed;
+        public int speed, timer;
         public final long raw;
-        public State(long bits) { raw=bits;power=(bits&16)!=0;light=(bits&32)!=0;sleep=(bits&128)!=0;speed=(int)(bits&7); }
+        public State(long bits) { raw=bits;power=(bits&16)!=0;light=(bits&32)!=0;sleep=(bits&128)!=0;speed=(int)(bits&7);timer=(int)((bits&0x0F0000)>>16); }
+        static final int[] TIMER_HOURS={0,1,2,3,6};
+        /** The timer as the setting the apps send: 0 off, 1 = 1 hour, 2 = 2 hours, 3 = 3 hours, 4 = 6 hours. The fan reports
+         *  the hours in `timer` (6 for the six-hour setting, checked on an S2); 4 is accepted too, in case a fan reports the setting. */
+        public int timerPreset(){return timer>=1&&timer<=3?timer:(timer==4||timer==6)?4:0;}
+        /** Minutes of the timer already used when this report was made (the fan counts in steps of four minutes). */
+        public int timerElapsedMinutes(){return (int)((raw>>>24)&0xff)*4;}
+        /** Minutes left on the timer for a report heard `agoMs` ago; -1 when no timer runs or it has ended. */
+        public int timerMinutesLeft(long agoMs){int p=timerPreset();if(p==0)return -1;double left=TIMER_HOURS[p]*60-timerElapsedMinutes()-agoMs/60000.0;return left>0?(int)Math.ceil(left):-1;}
+        /** A reported timer may still be running: its full length (plus a margin) has not passed since the report. */
+        public boolean timerMayBeRunning(long agoMs){if(timer==0)return false;int p=timerPreset();return agoMs<(p==0?6:TIMER_HOURS[p])*3600000L+120000;}
     }
+    /** A real packet is one flat object. Deep nesting is refused before it is parsed: it could overflow the reader's stack
+     *  and close the app. */
+    static boolean tooDeep(String text){int open=0;for(int i=0;i<text.length();i++){char c=text.charAt(i);if((c=='{'||c=='[')&&++open>16)return true;}return false;}
     public static Packet parse(byte[] bytes, int count) {
         if(count<1||count>8192)return null;
         String text=new String(bytes,0,count,StandardCharsets.UTF_8).trim();
@@ -27,6 +40,7 @@ public final class FanProtocol {
                 for(int i=0;i<decoded.length;i++)decoded[i]=(byte)Integer.parseInt(text.substring(i*2,i*2+2),16);
                 text=new String(decoded,StandardCharsets.UTF_8);
             }
+            if(tooDeep(text))return null;
             JSONObject json=new JSONObject(text);
             p.id=json.getString("device_id").toLowerCase(Locale.ROOT);
             if(!p.id.matches("[0-9a-f]{12}"))return null;
@@ -35,7 +49,7 @@ public final class FanProtocol {
             if(!first.matches("[0-9]+"))return null;
             long bits=Long.parseLong(first);if(bits>0xffffffffL)return null;
             p.state=new State(bits);return p;
-        }catch(Exception e){return null;}
+        }catch(Exception|StackOverflowError e){return null;}
     }
     public static JSONObject command(String key,int value) throws JSONException {
         JSONObject j=new JSONObject();
@@ -48,7 +62,7 @@ public final class FanProtocol {
         }return j;
     }
     public static boolean confirmed(String key,int value,State s) {
-        switch(key){case "power":return s.power==(value!=0);case "speed":return s.power&&s.speed==value;case "led":return s.light==(value!=0);case "sleep":return s.sleep==(value!=0);default:return false;}
+        switch(key){case "power":return s.power==(value!=0);case "speed":return s.power&&s.speed==value;case "led":return s.light==(value!=0);case "sleep":return s.sleep==(value!=0);case "timer":return s.timerPreset()==value;default:return false;}
     }
     /** Presence announcement exchanged between Atom Control apps on UDP 5627 (never sent to the fan). */
     public static final int PEER_PORT=5627;
@@ -76,7 +90,7 @@ public final class FanProtocol {
     }
     public static Peer parsePeer(byte[] bytes,int count) {
         if(count<1||count>1024)return null;
-        try{JSONObject j=new JSONObject(new String(bytes,0,count,StandardCharsets.UTF_8));
+        try{String text=new String(bytes,0,count,StandardCharsets.UTF_8);if(tooDeep(text))return null;JSONObject j=new JSONObject(text);
             if(!"atomcontrol".equals(j.optString("app"))||j.optInt("v")!=1)return null;
             Peer p=new Peer();p.id=j.getString("id");if(!p.id.matches("[A-Za-z0-9-]{8,64}"))return null;
             p.platform=j.getString("platform");if(!java.util.Arrays.asList("Mac","iPhone","iPad","Android","Windows").contains(p.platform))return null;
@@ -91,6 +105,6 @@ public final class FanProtocol {
             p.sync=j.optBoolean("sync",false);
             String series=j.optString("series","");p.series=series.matches("[A-Za-z0-9]{1,4}")?series:null;p.direct=j.optBoolean("direct",false);
             return p;
-        }catch(Exception e){return null;}
+        }catch(Exception|StackOverflowError e){return null;}
     }
 }

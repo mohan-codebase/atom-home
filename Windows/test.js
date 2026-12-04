@@ -48,7 +48,7 @@ const makeCore = (saved = {}) => {
   core.saved = saved;
   return core;
 };
-const finish = core => { clearTimeout(core.expiry); try { core.sendSocket && core.sendSocket.close(); } catch {} };
+const finish = core => { core.clearPending(); try { core.sendSocket && core.sendSocket.close(); } catch {} };
 const stateOf = (id, bits, message) => parseFanPacket(Buffer.from(JSON.stringify({ device_id: id, message_id: message, state_string: `${bits},0` })));
 const manualFan = core => { core.fans.push({ id: 'manual-127.0.0.1', series: 'S2', ip: '127.0.0.1', lastSeen: Date.now(), manual: true }); core.selectedID = 'manual-127.0.0.1'; };
 
@@ -63,11 +63,11 @@ check('a fan connected by IP confirms its command', () => {
 check('power and light can be turned off while the state is unknown', () => {
   const core = makeCore(); manualFan(core);
   assert.strictEqual(core.nextPower(), true); assert.strictEqual(core.nextLight(), true);
-  core.send({ kind: 'power', value: true }); clearTimeout(core.expiry); core.pending = null;   // no reply ever arrives
+  core.send({ kind: 'power', value: true }); core.clearPending();   // no reply ever arrives
   assert.strictEqual(core.nextPower(), false);
-  core.send({ kind: 'power', value: false }); clearTimeout(core.expiry); core.pending = null;
+  core.send({ kind: 'power', value: false }); core.clearPending();
   assert.strictEqual(core.nextPower(), true);
-  core.send({ kind: 'light', value: true }); clearTimeout(core.expiry); core.pending = null;
+  core.send({ kind: 'light', value: true }); core.clearPending();
   assert.strictEqual(core.nextLight(), false);
   core.accept(stateOf('a0764e5aee98', 0x10, 'm2'), '127.0.0.1');   // a real report always wins: on, light off
   assert.strictEqual(core.nextPower(), false); assert.strictEqual(core.nextLight(), true);
@@ -91,6 +91,115 @@ check('turning the light on keeps the chosen brightness', () => {
   const core = makeCore({ lightBrightness: 40 }); manualFan(core);
   core.send({ kind: 'power', value: true });
   assert.strictEqual(core.saved.lightBrightness, 40);
+  finish(core);
+});
+check('a second press replaces one still waiting', () => {
+  const core = makeCore(); manualFan(core);
+  assert.ok(core.send({ kind: 'speed', value: 2 }));
+  assert.ok(core.send({ kind: 'speed', value: 5 }));
+  assert.strictEqual(core.pending.value, 5);
+  core.accept(stateOf('a0764e5aee98', 0x12, 'm1'), '127.0.0.1');   // the first press's report doesn't confirm the second
+  assert.strictEqual(core.pending.value, 5);
+  core.accept(stateOf('a0764e5aee98', 0x15, 'm2'), '127.0.0.1');
+  assert.strictEqual(core.pending, null);
+  finish(core);
+});
+check('a repeated report still confirms', () => {
+  const core = makeCore();
+  core.accept(parseFanPacket(Buffer.from('aaaaaaaaaaaa_S2')), '127.0.0.1');
+  core.accept(stateOf('aaaaaaaaaaaa', 0x13, 'm1'), '127.0.0.1');
+  assert.ok(core.send({ kind: 'speed', value: 3 }));
+  core.accept(stateOf('aaaaaaaaaaaa', 0x13, 'm1'), '127.0.0.1');   // word for word the same report
+  assert.strictEqual(core.pending, null);
+  finish(core);
+});
+check('the remembered fan is shown at once and is last known until it reports', () => {
+  const now = Math.floor(Date.now() / 1000) - 60;
+  const core = makeCore({ selectedFan: 'aaaaaaaaaaaa', 'fanAddress.aaaaaaaaaaaa': '127.0.0.1', 'fanSeries.aaaaaaaaaaaa': 'S2', 'lastReport.aaaaaaaaaaaa': [0x13, now] });
+  core.restoreRemembered();
+  assert.strictEqual(core.selected.id, 'aaaaaaaaaaaa'); assert.strictEqual(core.selected.state.speed, 3);
+  assert.ok(!core.isLive(core.selected));
+  core.accept(stateOf('aaaaaaaaaaaa', 0x15, 'm9'), '127.0.0.1');
+  assert.ok(core.isLive(core.selected)); assert.strictEqual(core.selected.state.speed, 5);
+  assert.strictEqual(commandData({ kind: 'requestState' }), '{"timer":0}');
+  finish(core);
+});
+check('only plain local addresses count as local', () => {
+  for (const ip of ['010.0.0.1', '0x0a.0.0.1', '1e1.0.0.1', '10...1', '+10.0.0.1', '10.0.0.1.5', ' 10.0.0.1']) assert.ok(!isLocalAddress(ip), ip);
+  assert.strictEqual(parsePeer(Buffer.from(JSON.stringify({ app: 'atomcontrol', v: 1, id: 'abcdef12', platform: 'Mac', fanIP: 'a.b.c.d' }))).fanIP, null);
+});
+const peerSays = extra => parsePeer(peerData({ id: 'peer-0001-abcd', name: 'Other device', platform: 'Mac', ...extra }));
+check('a fan that is only remembered is not announced', () => {
+  const core = makeCore({ selectedFan: 'aaaaaaaaaaaa', 'fanAddress.aaaaaaaaaaaa': '127.0.0.1', 'fanSeries.aaaaaaaaaaaa': 'S2',
+                          'lastReport.aaaaaaaaaaaa': [0x13, Math.floor(Date.now() / 1000) - 60] });
+  core.restoreRemembered();
+  let own = core.ownAnnouncement();   // as on another Wi-Fi: the fan has not been heard
+  assert.strictEqual(own.fan, null); assert.strictEqual(own.fanIP, null); assert.strictEqual(own.name, 'Windows');
+  assert.strictEqual(own.state, null); assert.strictEqual(own.direct, false);
+  core.accept(parseFanPacket(Buffer.from('aaaaaaaaaaaa_S2')), '127.0.0.1');
+  own = core.ownAnnouncement();       // heard: this is the fan's network
+  assert.strictEqual(own.fan, 'aaaaaaaaaaaa'); assert.strictEqual(own.fanIP, '127.0.0.1'); assert.notStrictEqual(own.name, 'Windows');
+  core.selected.heardAt = Date.now() - 31000;   // silent for a while (or this PC moved to another network)
+  assert.strictEqual(core.ownAnnouncement().fan, null);
+  const typed = makeCore(); typed.started = true; typed.connectManually('127.0.0.1');
+  assert.strictEqual(typed.ownAnnouncement().fan, 'manual-127.0.0.1');   // the user connected to it just now
+  const restored = makeCore({ manualIP: '127.0.0.1' }); restored.restoreManual('127.0.0.1');
+  assert.strictEqual(restored.ownAnnouncement().fan, null);              // only remembered from last time
+  restored.acceptPeer(peerSays({ fan: 'aaaaaaaaaaaa', fanIP: '127.0.0.1', direct: true, series: 'S2' }), '127.0.0.5');
+  assert.strictEqual(restored.ownAnnouncement().fan, 'manual-127.0.0.1'); // a device that hears a fan there vouches for it
+  finish(core); finish(typed); finish(restored);
+});
+check('a fan that is still answering cannot be moved to another address', () => {
+  const core = makeCore();
+  core.accept(parseFanPacket(Buffer.from('aaaaaaaaaaaa_S2')), '127.0.0.1');
+  core.accept(parseFanPacket(Buffer.from('aaaaaaaaaaaa_S2')), '127.0.0.9');
+  assert.strictEqual(core.selected.ip, '127.0.0.1'); assert.strictEqual(core.saved['fanAddress.aaaaaaaaaaaa'], '127.0.0.1');
+  core.selected.lastSeen = Date.now() - 4000;   // quiet at the old address: its address really changed
+  core.accept(parseFanPacket(Buffer.from('aaaaaaaaaaaa_S2')), '127.0.0.9');
+  assert.strictEqual(core.selected.ip, '127.0.0.9');
+  finish(core);
+});
+check("the fan's own word beats another device's report", () => {
+  const core = makeCore();
+  core.accept(parseFanPacket(Buffer.from('aaaaaaaaaaaa_S2')), '127.0.0.1');
+  core.accept(stateOf('aaaaaaaaaaaa', 0x13, 'm1'), '127.0.0.1');
+  const other = bits => peerSays({ fan: 'aaaaaaaaaaaa', fanIP: '127.0.0.1', state: bits, stateAt: Date.now() / 1000, stateAge: 0, series: 'S2', direct: true });
+  const fan = core.selected;
+  const earlier = (target, ms) => { target.listeningSince -= 60000; const f = target.selected; f.stateDate -= ms; f.directAt -= ms; };
+  earlier(core, 2000);                                                     // the fan reported two seconds ago
+  core.acceptPeer(other(0x15), '127.0.0.5');
+  assert.strictEqual(fan.state.speed, 3); assert.ok(fan.verifyAt);         // not believed: the fan is asked instead
+  core.acceptPeer(other(0x15), '127.0.0.5');
+  assert.strictEqual(fan.state.speed, 3);                                  // still waiting for its answer
+  core.accept(stateOf('aaaaaaaaaaaa', 0x13, 'm2'), '127.0.0.1');           // the fan answers: nothing changed
+  core.acceptPeer(other(0x15), '127.0.0.5');
+  assert.strictEqual(fan.state.speed, 3); assert.strictEqual(fan.stateVia, null);
+  fan.verifyAt = Date.now() - 6000; fan.directAt = fan.stateDate = Date.now() - 5500;   // later: the same claim again
+  core.acceptPeer(other(0x15), '127.0.0.5');
+  assert.strictEqual(fan.state.speed, 3); assert.ok(Date.now() - fan.verifyAt < 1000);   // the fan is asked again
+  fan.verifyAt = Date.now() - 1500;                                        // this time it stays silent: this PC can't hear it
+  core.acceptPeer(other(0x15), '127.0.0.5');
+  assert.strictEqual(fan.state.speed, 5); assert.strictEqual(fan.stateVia, 'Other device');
+  const fresh = makeCore();                                                // nothing heard from the fan yet: shown at once
+  fresh.accept(parseFanPacket(Buffer.from('aaaaaaaaaaaa_S2')), '127.0.0.1');
+  fresh.acceptPeer(other(0x15), '127.0.0.5');
+  assert.strictEqual(fresh.selected.state.speed, 5);
+  const timed = makeCore();                                                // a timer may be running: never asked "no timer"
+  timed.accept(parseFanPacket(Buffer.from('aaaaaaaaaaaa_S2')), '127.0.0.1');
+  timed.accept(stateOf('aaaaaaaaaaaa', 0x010013, 'm1'), '127.0.0.1');
+  earlier(timed, 2000);
+  timed.acceptPeer(other(0x010015), '127.0.0.5');
+  assert.strictEqual(timed.selected.verifyAt, undefined); assert.strictEqual(timed.selected.state.speed, 5);
+  finish(core); finish(fresh); finish(timed);
+});
+check('silent fans make room when the list is full', () => {
+  const core = makeCore();
+  for (let i = 0; i < 32; i++) core.accept(parseFanPacket(Buffer.from(`${(0xa00000000000 + i).toString(16)}_S2`)), '127.0.0.1');
+  core.accept(parseFanPacket(Buffer.from('bbbbbbbbbbbb_S2')), '127.0.0.1');
+  assert.ok(!core.fans.some(f => f.id === 'bbbbbbbbbbbb'));                // full, and every fan is still answering
+  for (const f of core.fans) f.lastSeen = Date.now() - 31000;
+  core.accept(parseFanPacket(Buffer.from('bbbbbbbbbbbb_S2')), '127.0.0.1');
+  assert.ok(core.fans.some(f => f.id === 'bbbbbbbbbbbb')); assert.ok(core.fans.some(f => f.id === core.selectedID));
   finish(core);
 });
 console.log(`PASS: ${count} Windows protocol and store checks`);

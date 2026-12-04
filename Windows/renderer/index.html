@@ -9,45 +9,67 @@
 </head>
 <body>
 <main id="main">
-  <header class="top">
-    <button id="summary" class="summary" type="button" aria-haspopup="dialog">
-      <span id="dot" class="dot"></span><span id="summaryText">Searching for fan</span>
-      <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+  <button id="title" class="title" type="button" aria-haspopup="dialog">Atom Control</button>
+  <canvas id="fan" class="fan" role="img" aria-label="Fan"></canvas>
+
+  <div id="dial" class="dial" role="slider" tabindex="0" aria-label="Fan speed" aria-valuemin="1" aria-valuemax="6">
+    <div class="halo"></div>
+    <svg id="ring" viewBox="0 0 320 320" aria-hidden="true">
+      <defs>
+        <linearGradient id="arcPaint" gradientUnits="userSpaceOnUse" x1="50" y1="270" x2="270" y2="50">
+          <stop class="g0" offset="0"/><stop class="g1" offset="1"/>
+        </linearGradient>
+      </defs>
+      <path id="track" class="track-arc"/>
+      <path id="fill" class="fill-arc"/>
+      <g id="dots"></g>
+      <circle id="ghost" class="ghost" r="15"/>
+      <circle id="knob" class="knob" r="13"/>
+    </svg>
+    <div class="read" aria-live="polite"><div id="glyph" class="glyph"></div><div id="glyphLabel" class="glyph-label"></div></div>
+    <button id="openSpeed" class="chev-up" type="button" aria-label="Open speed slider">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>
     </button>
-    <button id="openSettings" class="icon-button" type="button" aria-label="Settings" title="Settings">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
-    </button>
-  </header>
+  </div>
 
-  <canvas id="fan" class="fan" width="250" height="250" role="img" aria-label="Renesa Elite fan"></canvas>
-  <select id="fanPicker" class="fan-picker" aria-label="Fan" hidden></select>
-
-  <section class="info" aria-live="polite">
-    <h1 id="headline" class="headline"></h1>
-    <p id="statusLine" class="status-line" hidden></p>
-    <div id="lines" class="lines" hidden><p id="doing"></p><p id="changed"></p></div>
-    <p id="message" class="message" hidden></p>
-  </section>
-
-  <section class="deck">
-    <div id="slider" class="slider" role="slider" tabindex="0" aria-label="Speed" aria-valuemin="1" aria-valuemax="6">
-      <div id="sliderFill" class="slider-fill"></div>
-      <div id="bands" class="bands"></div>
-    </div>
-    <div class="pills">
-      <button id="linkPill" class="pill" type="button"></button>
-      <button id="syncPill" class="pill" type="button"></button>
-      <button id="lightPill" class="pill" type="button"></button>
-      <button id="powerPill" class="pill" type="button"></button>
-    </div>
-  </section>
-
-  <footer class="credit" aria-label="Made with love by Mohanavenkatesh A">Made with <span class="heart">♥</span> by Mohan</footer>
+  <button id="conn" class="conn" type="button" aria-haspopup="dialog"><span id="dot" class="dot"></span><span id="connText"></span></button>
+  <p id="note" class="note" hidden></p>
+  <div class="grow"></div>
+  <button id="power" class="power" type="button" aria-label="Power">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+  </button>
+  <button id="openSettings" class="text-link" type="button">Settings</button>
 </main>
 
-<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
-  <div class="sheet-bar"><h2 id="sheetTitle">Settings</h2><button id="sheetDone" class="done" type="button">Done</button></div>
-  <div id="sheetBody" class="sheet-body"></div>
+<section id="problem" class="page" hidden>
+  <p id="problemName" class="page-name"></p>
+  <div class="grow"></div>
+  <div class="badge"><canvas id="problemFan" class="badge-fan"></canvas><span id="problemIcon" class="badge-icon"></span></div>
+  <h1 id="problemTitle" class="page-title"></h1>
+  <p id="problemText" class="page-text"></p>
+  <div id="tips" class="tips"></div>
+  <div class="grow"></div>
+  <button id="problemPrimary" class="wide primary" type="button"></button>
+  <button id="problemSecond" class="wide" type="button"></button>
+  <button id="problemSettings" class="text-link" type="button">Settings</button>
+</section>
+
+<section id="connecting" class="page center">
+  <canvas id="connectingFan" class="connecting-fan"></canvas>
+  <h1 class="connecting-title">Connecting…</h1>
+  <p id="connectingText" class="connecting-text"></p>
+</section>
+
+<section id="settings" class="page settings" role="dialog" aria-modal="true" aria-label="Settings" hidden>
+  <header class="settings-bar">
+    <button id="settingsBack" class="round" type="button" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+    <h2>Settings</h2>
+  </header>
+  <div id="settingsBody" class="settings-body"></div>
+</section>
+
+<div id="scrim" class="scrim" hidden>
+  <div id="card" class="card" role="dialog" aria-modal="true"></div>
 </div>
 
 <script src="app.js"></script>

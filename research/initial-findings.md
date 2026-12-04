@@ -36,3 +36,25 @@ Separate shell static strings revealed https://developer.atomberg-iot.com and De
 A passive local UDP listener observed beacon a1b2c3d4e5f6_S2 from 192.168.1.50. The built native macOS app independently discovered that fan, verified via its live UI. State remains unknown until a change triggers a fan broadcast. No physical fan command was sent by the agent during initial validation. The app is ready for the user to operate it.
 
 Tests passed for state parsing, malformed input, command bounds, command acknowledgement checks, and actual UDP loopback discovery/send. The user subsequently confirmed: “Fan changed speed and app updated.” This validates real speed command delivery and state reception end-to-end. Other physical control actions remain untested individually.
+
+
+## Observed on the fan: asking for its state (15 November 2026)
+
+Tested on the Renesa Elite S2 over local UDP, with the owner's permission. The fan was returned to its starting
+state (on, speed 1, no timer) and that was confirmed by its own report.
+
+| Message sent | Fan on | Fan off |
+| --- | --- | --- |
+| `{"timer":0}` | Answers with its state. Cancels a running timer. | Answers with its state. Stays off. |
+| `{"speedDelta":0}` | Answers with its state. A running timer is kept. | **Turns the fan on.** |
+| `{"brightnessDelta":0}` | No answer (light was off). | Not tested. |
+| `{}` | No answer. | Not tested. |
+| `{"ping":1}` (unknown key) | Answers `message_id: "error_no_comm"`, `state_string: "No command detected in the message"`. No state. | Not tested. |
+
+Other observations:
+
+- The state report does carry the timer: `{"timer":1}` gave state bits `0x1e411`, so `(bits & 0x0F0000) >> 16` was 1.
+- About 1 message in 8 went unanswered, for every kind of message. The apps already send again.
+- Conclusion: no message asks for the state without a possible side effect in some situation. `{"timer":0}` is the
+  least harmful and stays the apps' state request. `{"speedDelta":0}` must not be used: opening the app would turn
+  on a fan that was switched off.

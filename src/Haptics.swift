@@ -17,17 +17,18 @@ import AppKit
 
     static let key = "hapticLevel"
 
-    /// Settings › Haptic feedback. Medium by default; an older "off" switch carries over.
+    /// Settings › Haptic feedback. Strong by default; an older "off" switch carries over.
     static var level: Level {
         if let saved = UserDefaults.standard.object(forKey: key) as? Int, let level = Level(rawValue: saved) { return level }
         if UserDefaults.standard.object(forKey: "haptics") as? Bool == false { return .off }
-        return .medium
+        return .strong
     }
 
     #if canImport(UIKit)
-    private static let soft = UIImpactFeedbackGenerator(style: .soft)
     private static let medium = UIImpactFeedbackGenerator(style: .medium)
+    private static let heavy = UIImpactFeedbackGenerator(style: .heavy)
     private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
+    private static let notice = UINotificationFeedbackGenerator()
     #endif
 
     /// A control was pressed.
@@ -36,11 +37,11 @@ import AppKit
         #if canImport(UIKit)
         switch level {
         case .off: return
-        case .light: soft.impactOccurred(intensity: 0.6)
-        case .medium: medium.impactOccurred(intensity: 0.8)
-        case .strong: rigid.impactOccurred(intensity: 1.0)
+        case .light: medium.impactOccurred(intensity: 1.0)
+        case .medium: heavy.impactOccurred(intensity: 0.9)
+        case .strong: heavy.impactOccurred(intensity: 1.0); rigid.impactOccurred(intensity: 1.0)   // a firm, crisp knock
         }
-        soft.prepare(); rigid.prepare()
+        heavy.prepare(); rigid.prepare()
         #elseif canImport(AppKit)
         guard level != .off else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(level == .strong ? .levelChange : .generic, performanceTime: .now)
@@ -53,9 +54,8 @@ import AppKit
         #if canImport(UIKit)
         switch level {
         case .off: return
-        case .light: rigid.impactOccurred(intensity: 0.4)
-        case .medium: rigid.impactOccurred(intensity: 0.65)
-        case .strong: rigid.impactOccurred(intensity: 0.9)
+        case .light: rigid.impactOccurred(intensity: 0.8)
+        case .medium, .strong: notice.notificationOccurred(.success)   // a double pulse, unlike a tap
         }
         #elseif canImport(AppKit)
         guard level != .off else { return }

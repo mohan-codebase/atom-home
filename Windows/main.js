@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme, screen, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { FanCore } = require('./core');
@@ -33,15 +33,18 @@ const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) { app.quit(); }
 
 let window = null, core = null, settings = null;
+// Development only: a folder to save screenshots of every screen into. The screens are fed pretend states,
+// so in this mode the app never listens for, or sends anything to, a real fan.
+const SHOTS = process.env.ATOM_CONTROL_SHOTS;
 
 function applyTheme() {
   const choice = settings.get('appearance', 'system');
   nativeTheme.themeSource = ['light', 'dark'].includes(choice) ? choice : 'system';
-  if (window) window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#121415' : '#F2F2F5');
+  if (window) window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0C0E11' : '#F1ECE4');
 }
 
 function push() {
-  if (!window || window.isDestroyed()) return;
+  if (SHOTS || !window || window.isDestroyed()) return;
   const userSettings = {};
   for (const key of USER_SETTINGS) userSettings[key] = settings.get(key, undefined);
   window.webContents.send('state', { ...core.snapshot(), settings: userSettings, dark: nativeTheme.shouldUseDarkColors,
@@ -49,17 +52,19 @@ function push() {
 }
 
 function createWindow() {
+  // As tall as the phone design where the screen allows; the layout shrinks the ring on a short laptop screen.
+  const height = Math.max(640, Math.min(820, screen.getPrimaryDisplay().workAreaSize.height - 60));
   window = new BrowserWindow({
-    width: 380, height: 730, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false,
+    width: 400, height, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false,
     title: 'Atom Control', autoHideMenuBar: true, show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121415' : '#F2F2F5',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0E11' : '#F1ECE4',
     icon: path.join(__dirname, 'renderer', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   window.setMenu(null);
   window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   window.once('ready-to-show', () => window.show());
-  if (process.env.ATOM_CONTROL_SHOTS) require('./shots')(window, process.env.ATOM_CONTROL_SHOTS);
+  if (SHOTS) require('./shots')(window, SHOTS);
   // Links never open inside the app.
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
@@ -74,7 +79,7 @@ app.whenReady().then(() => {
   createWindow();
   core.on('change', push);
   nativeTheme.on('updated', push);
-  core.start();
+  if (!SHOTS) core.start();
 
   ipcMain.on('action', (_event, action) => {
     if (!action || typeof action !== 'object') return;

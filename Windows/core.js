@@ -13,6 +13,8 @@ const { EventEmitter } = require('events');
 const FAN_PORT = 5625, COMMAND_PORT = 5600, PEER_PORT = 5627;
 const PLATFORMS = new Set(['Mac', 'iPhone', 'iPad', 'Android', 'Windows']);
 const PLATFORM = 'Windows';
+/** How long a fan must be silent at its address before a packet from another address may move it. */
+const ADDRESS_HOLD = 3000;
 
 // MARK: Fan protocol
 
@@ -60,6 +62,11 @@ function commandData(command) {
     case 'brightness':
       if (!Number.isInteger(v) || v < 10 || v > 100) throw new Error('This command is outside the fan’s supported range.');
       return JSON.stringify({ brightness: v });
+    // Asks the fan to report its state. "No timer" changes nothing on a fan without one, never changes power, and the
+    // fan answers it. Tested on a Renesa Elite S2 (15 Nov 2026): nothing else does the job. {"speedDelta":0} is answered
+    // and keeps a timer, but turns a fan that is off back on; {"brightnessDelta":0} and {} get no answer; an unknown key
+    // gets an error message. So never replace this with speedDelta.
+    case 'requestState': return JSON.stringify({ timer: 0 });
     default: throw new Error('Unknown command.');
   }
 }
@@ -71,12 +78,13 @@ function commandLabel(c) {
     case 'light': return c.value ? 'Turning light on' : 'Turning light off';
     case 'sleep': return c.value ? 'Enabling sleep' : 'Disabling sleep';
     case 'timer': return c.value === 0 ? 'Cancelling timer' : 'Setting timer';
+    case 'requestState': return 'Checking the fan';
     default: return 'Setting brightness';
   }
 }
 
 /** Only power, speed, light and sleep come back in the fan's reports; timer and brightness can't be confirmed. */
-const hasFeedback = c => !['timer', 'brightness'].includes(c.kind);
+const hasFeedback = c => !['timer', 'brightness', 'requestState'].includes(c.kind);
 
 function confirmedBy(c, state) {
   switch (c.kind) {
@@ -123,7 +131,7 @@ function parsePeer(buffer) {
   let fan = typeof o.fan === 'string' ? o.fan.toLowerCase() : null;
   if (fan && !(fan.length === 12 && /^[0-9a-f]+$/.test(fan)) && !fan.startsWith('manual-')) fan = null;
   a.fan = fan;
-  a.fanIP = typeof o.fanIP === 'string' && o.fanIP.split('.').length === 4 && o.fanIP.length <= 15 ? o.fanIP : null;
+  a.fanIP = typeof o.fanIP === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(o.fanIP) ? o.fanIP : null;
   if (Number.isInteger(o.state) && o.state >= 0 && o.state <= 0xFFFFFFFF) {
     const at = typeof o.stateAt === 'number' && o.stateAt > 1.6e9 && o.stateAt < 4e9 ? Math.floor(o.stateAt) : null;
     const age = typeof o.stateAge === 'number' && Number.isFinite(o.stateAge) && o.stateAge >= 0 && o.stateAge < 7 * 86400 ? o.stateAge : null;
@@ -135,6 +143,8 @@ function parsePeer(buffer) {
 
 /** Private, link-local or loopback IPv4 only: fans and Atom Control devices live on the local network. */
 function isLocalAddress(ip) {
+  // Plain numbers only: no empty parts, signs, hex or leading zeros, which the system can read as another address.
+  if (!/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(String(ip))) return false;
   const p = String(ip).split('.').map(Number);
   if (p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
   if (p[3] === 255) return false;
@@ -173,6 +183,10 @@ class FanCore extends EventEmitter {
     // What this PC last asked each fan for ("<fan id>.power" / ".light"). Only used to choose the next Power or
     // Light toggle while the fan's state is unknown, so a second click can turn it off again. Never shown as state.
     this.asked = new Map();
+    this.launchedAt = Date.now();          // when the app was opened
+    this.listeningSince = Date.now();      // when it last started listening; a report since then is live
+    this.askedForState = new Set();        // fans already asked for their state since listening began
+    this.resends = [];
   }
 
   get selected() { return this.fans.find(f => f.id === this.selectedID) || this.fans[0] || null; }
@@ -180,8 +194,55 @@ class FanCore extends EventEmitter {
   static supported(fan) { return !!fan && ['S1', 'S2', 'S3'].includes(fan.series); }
   changed() { this.emit('change'); }
 
+  /** True when the fan's state was heard since this app started listening (or came from another device just now). */
+  isLive(fan) { return !!fan && !!fan.state && (!!fan.stateVia || (fan.stateDate || 0) >= this.listeningSince); }
+
+  /** Asks a fan whose state is only "last known" to report, up to three times. Skipped while a timer runs, so it is never cancelled. */
+  requestStateIfNeeded(fan) {
+    if (!fan || fan.manual || !FanCore.supported(fan) || this.isLive(fan) || this.askedForState.has(fan.id)) return;
+    if (fan.state && fan.state.timer > 0) return;
+    this.askedForState.add(fan.id);
+    for (const delay of [0, 700, 1500]) {
+      const t = setTimeout(() => {
+        const now = this.fans.find(f => f.id === fan.id);
+        if (this.started && now && !this.isLive(now)) this.transmit({ kind: 'requestState' }, now.ip);
+      }, delay);
+      if (t.unref) t.unref();
+    }
+  }
+
+  /**
+   * True once the fan is proven to be on the network this PC is on now, and recently: the fan's own packet, another
+   * device that hears it, or the user connecting to it by address (fan.heardAt). A fan that is only remembered from an
+   * earlier session is not: on another Wi-Fi it must not be mentioned at all.
+   */
+  isPresent(fan) {
+    return !!fan && !!fan.heardAt && fan.heardAt >= this.listeningSince && Date.now() - fan.heardAt < 30000;
+  }
+
+  /** Fans that have been silent for a while make room when the list is full, so pretend fans can't block a real one. */
+  makeRoom() {
+    if (this.fans.length < 32) return;
+    const now = Date.now();
+    this.fans = this.fans.filter(f => f.id === this.selectedID || f.manual || now - f.lastSeen <= 30000);
+  }
+
+  /** Shows the remembered fan at once, with its last known state, instead of waiting for its next beacon. */
+  restoreRemembered() {
+    const id = this.selectedID;
+    if (!id || !validID(id) || this.fans.some(f => f.id === id)) return;
+    const ip = this.settings.get(`fanAddress.${id}`, null), series = this.settings.get(`fanSeries.${id}`, null);
+    if (!ip || !isLocalAddress(ip) || !series) return;
+    const fan = { id, series, ip, lastSeen: Date.now() };
+    const saved = this.savedReport(id);
+    if (saved) { fan.state = saved.state; fan.stateDate = saved.date; }
+    this.fans.push(fan);
+  }
+
   start() {
     if (this.started) return;
+    this.listeningSince = Date.now(); this.askedForState = new Set();
+    this.restoreRemembered();
     this.startPresence();
     const saved = this.settings.get('manualIP', '');
     if (this.fans.length === 0 && saved.trim()) this.restoreManual(saved);
@@ -189,6 +250,7 @@ class FanCore extends EventEmitter {
     this.started = true;
     clearInterval(this.timer);
     this.timer = setInterval(() => this.heartbeat(), 1000);
+    this.requestStateIfNeeded(this.selected);
     this.changed();
   }
 
@@ -201,7 +263,12 @@ class FanCore extends EventEmitter {
     if (peer) { peer.removeAllListeners('message'); setTimeout(() => { try { peer.close(); } catch {} }, 150).unref(); }
     this.fanSocket = this.peerSocket = this.sendSocket = null;
     this.started = false; this.peers = [];
-    clearTimeout(this.expiry); this.pending = null; this.pendingDeviceID = null;
+    this.clearPending();
+  }
+
+  clearPending() {
+    clearTimeout(this.expiry); for (const t of this.resends) clearTimeout(t);
+    this.resends = []; this.pending = null; this.pendingDeviceID = null;
   }
 
   /** Opens the fan listener. On failure the heartbeat retries, so a briefly busy port recovers by itself. */
@@ -263,7 +330,7 @@ class FanCore extends EventEmitter {
   reconnect() {
     if (this.reconnecting) return;
     this.reconnecting = true; this.notice = null; this.discoveryError = null;
-    clearTimeout(this.expiry); this.pending = null; this.pendingDeviceID = null;
+    this.clearPending();
     this.stop();
     this.start();
     setTimeout(() => { this.reconnecting = false; this.changed(); }, 2500);
@@ -315,7 +382,7 @@ class FanCore extends EventEmitter {
     this.start();
     const id = `manual-${ip}`;
     this.fans = this.fans.filter(f => f.id !== id);
-    this.fans.push({ id, series: 'S2', ip, lastSeen: Date.now(), manual: true });
+    this.fans.push({ id, series: 'S2', ip, lastSeen: Date.now(), manual: true, heardAt: Date.now() });   // the user says the fan is on this network
     this.select(id);
     this.notice = 'Manual connection · state awaits a fan reply';
     this.changed();
@@ -339,28 +406,36 @@ class FanCore extends EventEmitter {
       this.fans = this.fans.filter(f => f.id !== manual.id);
     }
     let fan = this.fans.find(f => f.id === id);
+    // A fan that is still answering from its address can't be moved to another address by a different sender.
+    // A fan whose address really changed goes quiet at the old one, and is followed after a few seconds.
+    if (fan && fan.ip !== ip && !fan.relayed && Date.now() - fan.lastSeen < ADDRESS_HOLD) return;
     if (!fan) {
+      this.makeRoom();
       if (this.fans.length >= 32) return;
       fan = { id, series: '', ip, lastSeen: Date.now() };
       const saved = this.savedReport(id);
       if (saved) { fan.state = saved.state; fan.stateDate = saved.date; }
       this.fans.push(fan);
     }
-    fan.ip = ip; fan.lastSeen = Date.now(); fan.relayed = false;
+    fan.ip = ip; fan.lastSeen = Date.now(); fan.relayed = false; fan.heardAt = Date.now();
     if (this.settings.get(`fanAddress.${id}`) !== ip) this.settings.set(`fanAddress.${id}`, ip);
     if (packet.type === 'beacon') {
       fan.series = packet.series;
+      if (packet.series && this.settings.get(`fanSeries.${id}`) !== packet.series) this.settings.set(`fanSeries.${id}`, packet.series);
+      this.requestStateIfNeeded(fan);
     } else {
+      fan.directAt = Date.now();
+      // A report that matches what was asked confirms it, even when it repeats the last one word for word.
+      if (this.pending && this.pendingDeviceID === id && confirmedBy(this.pending, packet.state)) {
+        this.clearPending(); this.notice = null;
+        this.emit('confirmed');
+      }
       // The fan repeats each report; skip only an exact repeat, never a changed state that reuses an id.
-      if (fan.messageID === packet.messageID && fan.state && fan.state.raw === packet.state.raw) return;
+      if (fan.messageID === packet.messageID && fan.state && fan.state.raw === packet.state.raw && this.isLive(fan)) { this.changed(); return; }
       fan.messageID = packet.messageID;
       fan.state = packet.state; fan.stateDate = Date.now(); fan.stateVia = null;
       this.settings.set(`lastReport.${id}`, [packet.state.raw, Math.floor(Date.now() / 1000)]);
       this.announce();   // share the fresh report with other devices right away
-      if (this.pending && this.pendingDeviceID === id && confirmedBy(this.pending, packet.state)) {
-        clearTimeout(this.expiry); this.pending = null; this.pendingDeviceID = null; this.notice = null;
-        this.emit('confirmed');
-      }
     }
     // Only choose a fan when none is remembered. A remembered fan that hasn't been heard yet keeps its place
     // (the first fan is shown meanwhile), so another fan answering first can't replace it.
@@ -382,18 +457,25 @@ class FanCore extends EventEmitter {
     return !(fan.state ? fan.state.light : this.asked.get(`${fan.id}.light`) || false);
   }
 
-  send(command) {
-    const fan = this.selected;
-    if (this.pending || !fan || !FanCore.online(fan) || !FanCore.supported(fan)) return false;
+  /** Puts one command on the wire. */
+  transmit(command, ip) {
     let data;
     try { data = Buffer.from(commandData(command)); } catch (error) { this.notice = error.message; this.changed(); return false; }
     if (!this.sendSocket) {
       this.sendSocket = dgram.createSocket('udp4');
       this.sendSocket.on('error', () => { try { this.sendSocket.close(); } catch {} this.sendSocket = null; });
     }
-    this.sendSocket.send(data, COMMAND_PORT, fan.ip, error => {
+    this.sendSocket.send(data, COMMAND_PORT, ip, error => {
       if (error) { this.notice = 'Couldn’t reach the fan. Check that Windows allows Atom Control on private networks.'; this.changed(); }
     });
+    return true;
+  }
+
+  /** Sends a command. A new press replaces one still waiting for the fan, and a command the fan didn't answer is sent again. */
+  send(command) {
+    const fan = this.selected;
+    if (!fan || !FanCore.online(fan) || !FanCore.supported(fan)) return false;
+    if (!this.transmit(command, fan.ip)) return false;
     if (command.kind === 'power') this.asked.set(`${fan.id}.power`, !!command.value);
     else if (command.kind === 'speed') this.asked.set(`${fan.id}.power`, true);
     else if (command.kind === 'light') this.asked.set(`${fan.id}.light`, !!command.value);
@@ -402,10 +484,19 @@ class FanCore extends EventEmitter {
       this.changed();
       return true;
     }
+    this.clearPending();
     this.pending = command; this.pendingDeviceID = fan.id; this.notice = null;
-    clearTimeout(this.expiry);
+    for (const delay of [600, 1500]) {
+      const t = setTimeout(() => {
+        const now = this.fans.find(f => f.id === this.pendingDeviceID);
+        if (this.pending === command && now) this.transmit(command, now.ip);
+      }, delay);
+      if (t.unref) t.unref();
+      this.resends.push(t);
+    }
     this.expiry = setTimeout(() => {
-      this.pending = null; this.pendingDeviceID = null;
+      if (this.pending !== command) return;
+      this.clearPending();
       this.notice = 'No confirmation yet. Check the fan or try again.';
       this.changed();
     }, 4000);
@@ -437,7 +528,9 @@ class FanCore extends EventEmitter {
   // MARK: Presence
 
   ownAnnouncement({ bye = false, reply = false, sync = false } = {}) {
-    const fan = this.selected;
+    // The fan, its address and this PC's name are only announced on the fan's own network: after the fan has been
+    // heard there. Until then (and on any other Wi-Fi) this PC says nothing that identifies the user.
+    const fan = this.isPresent(this.selected) ? this.selected : null;
     const online = FanCore.online(fan);
     const shareName = online && this.settings.get('shareDeviceName', true);
     return {
@@ -490,6 +583,20 @@ class FanCore extends EventEmitter {
       if (fan.state.raw === a.state) return;
       if (date <= fan.stateDate) return;
     }
+    // The fan's own word wins. When this PC has heard the fan itself since it started listening, a different report
+    // from another device is not believed: the fan is asked instead, and its answer is the truth. Only when the fan
+    // doesn't answer (this PC can't hear it right now) is the other device's report shown.
+    // Not asked while a timer may be running: the question is "no timer", which would cancel it.
+    const now = Date.now();
+    if (fan.directAt && fan.directAt >= this.listeningSince && FanCore.online(fan) && FanCore.supported(fan) && !fan.manual &&
+        fan.state && fan.state.timer === 0 && stateFromBits(a.state).timer === 0) {
+      if (fan.verifyAt && fan.verifyAt > fan.directAt) {
+        if (now - fan.verifyAt < 1200) return;                 // still waiting for the fan's answer
+      } else if (!fan.verifyAt || now - fan.verifyAt >= 5000) {
+        fan.verifyAt = now; this.transmit({ kind: 'requestState' }, fan.ip);
+        return;
+      } else return;                                           // asked a moment ago and the fan answered: its word stands
+    }
     fan.state = stateFromBits(a.state); fan.stateDate = date; fan.stateVia = a.name;
   }
 
@@ -499,14 +606,18 @@ class FanCore extends EventEmitter {
     const existing = this.fans.find(f => f.id === a.fan);
     if (existing) {
       if (!existing.relayed || existing.ip !== a.fanIP) return;   // our own data wins; a relay can't move the fan
-      existing.lastSeen = Date.now();
+      existing.lastSeen = Date.now(); existing.heardAt = Date.now();
       if (a.series) existing.series = a.series;
       return;
     }
     const known = this.settings.get(`fanAddress.${a.fan}`, null);
     if (known && known !== a.fanIP) return;
-    if (this.fans.length >= 32 || this.fans.some(f => f.manual && f.ip === a.fanIP)) return;
-    const fan = { id: a.fan, series: a.series || '', ip: a.fanIP, lastSeen: Date.now(), relayed: true };
+    // A fan connected by address stays as it is; a device that hears a fan there proves it is on this network.
+    const manual = this.fans.find(f => f.manual && f.ip === a.fanIP);
+    if (manual) { manual.heardAt = Date.now(); return; }
+    this.makeRoom();
+    if (this.fans.length >= 32) return;
+    const fan = { id: a.fan, series: a.series || '', ip: a.fanIP, lastSeen: Date.now(), relayed: true, heardAt: Date.now() };
     const saved = this.savedReport(a.fan);
     if (saved) { fan.state = saved.state; fan.stateDate = saved.date; }
     this.fans.push(fan);
@@ -576,7 +687,9 @@ class FanCore extends EventEmitter {
         lastSeen: age((Date.now() - fan.lastSeen) / 1000),
       },
       fans: this.fans.map(f => ({ id: f.id, label: `${f.series || '?'} · ${f.id.slice(-4)}` })),
-      pending: this.pending, ready: !!fan && FanCore.online(fan) && FanCore.supported(fan) && !this.pending,
+      pending: this.pending, ready: !!fan && FanCore.online(fan) && FanCore.supported(fan),
+      live: this.isLive(fan), starting: Date.now() - this.listeningSince < 3000,
+      freshOpen: Date.now() - this.listeningSince < 3000 && this.listeningSince - this.launchedAt < 1000,
       connectionSummary: this.connectionSummary, statusLine: this.statusLine, stateDetail: this.stateDetail,
       message, needsSync: this.needsSync, syncing: this.syncing, reconnecting: this.reconnecting,
       presenceError: this.presenceError, deviceName: os.hostname(),

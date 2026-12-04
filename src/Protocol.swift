@@ -5,6 +5,7 @@ struct FanState: Equatable, Sendable {
     let speed: Int
     let light: Bool
     let sleep: Bool
+    /// The running timer as the fan reports it: its length in hours (1, 2, 3 or 6), or 0 when none runs.
     let timer: Int
     /// The fan's state bits exactly as reported, so a report can be saved and shared unchanged.
     let raw: UInt32
@@ -22,6 +23,31 @@ struct FanState: Equatable, Sendable {
         light = bits & 0x20 != 0
         sleep = bits & 0x80 != 0
         timer = Int((bits & 0x0F0000) >> 16)
+    }
+
+    /// The timer as the setting the apps send: 0 off, 1 = 1 hour, 2 = 2 hours, 3 = 3 hours, 4 = 6 hours.
+    /// The fan reports the hours (6 for the six-hour setting); 4 is accepted too, in case a fan reports the setting.
+    var timerPreset: Int {
+        switch timer {
+        case 1...3: return timer
+        case 4, 6: return 4
+        default: return 0
+        }
+    }
+    static let timerHours = [0, 1, 2, 3, 6]
+    /// Minutes of the timer already used when this report was made (the fan counts in steps of four minutes).
+    var timerElapsedMinutes: Int { Int((raw >> 24) & 0xFF) * 4 }
+    /// Minutes left on the timer now, for a report heard at `heard`; nil when no timer runs or it has ended.
+    func timerMinutesLeft(heard: Date, now: Date = Date()) -> Int? {
+        guard timerPreset != 0 else { return nil }
+        let left = Double(Self.timerHours[timerPreset] * 60 - timerElapsedMinutes) - now.timeIntervalSince(heard) / 60
+        return left > 0 ? Int(left.rounded(.up)) : nil
+    }
+    /// A reported timer may still be running: its full length (plus a margin) has not passed since the report.
+    func timerMayBeRunning(heard: Date, now: Date = Date()) -> Bool {
+        guard timer != 0 else { return false }
+        let hours = timerPreset == 0 ? 6 : Self.timerHours[timerPreset]
+        return now.timeIntervalSince(heard) < Double(hours) * 3600 + 120
     }
 }
 
@@ -63,6 +89,12 @@ enum FanPacket: Sendable {
 
 enum FanCommand: Equatable, Sendable {
     case power(Bool), speed(Int), light(Bool), sleep(Bool), timer(Int), brightness(Int)
+    /// Asks for the fan's current state: the fan reports only after a command or a change. It re-sends "no timer",
+    /// which changes nothing when no timer is running, and never changes power. Tested on a Renesa Elite S2 (15 Nov 2026):
+    /// nothing else does the job. A zero speed change ("speedDelta": 0) is answered and keeps a timer, but turns a fan
+    /// that is off back on; a zero brightness change and an empty message get no answer; an unknown key gets an error.
+    /// So never replace this with speedDelta.
+    case requestState
 
     var label: String {
         switch self {
@@ -72,6 +104,7 @@ enum FanCommand: Equatable, Sendable {
         case .sleep(let on): return on ? "Enabling sleep" : "Disabling sleep"
         case .timer(let value): return value == 0 ? "Cancelling timer" : "Setting timer"
         case .brightness: return "Setting brightness"
+        case .requestState: return "Checking the fan"
         }
     }
 
@@ -90,6 +123,7 @@ enum FanCommand: Equatable, Sendable {
         case .brightness(let value):
             guard (10...100).contains(value) else { throw ProtocolError.invalidCommand }
             object = ["brightness": value]
+        case .requestState: object = ["timer": 0]
         }
         return try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
     }
@@ -100,14 +134,15 @@ enum FanCommand: Equatable, Sendable {
         case .speed(let value): return state.power && state.speed == value
         case .light(let value): return state.light == value
         case .sleep(let value): return state.sleep == value
-        case .timer: return false // Broadcast timer units need hardware corroboration.
+        case .timer(let value): return state.timerPreset == value   // the fan reports its timer (checked on an S2, Nov 2026)
         case .brightness: return false // S2 brightness feedback is not documented for UDP.
+        case .requestState: return false
         }
     }
 
     var hasDocumentedFeedback: Bool {
         switch self {
-        case .brightness, .timer: return false
+        case .brightness, .requestState: return false
         default: return true
         }
     }
