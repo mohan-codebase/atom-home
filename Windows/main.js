@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, nativeTheme, screen, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, screen, shell, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { FanCore } = require('./core');
@@ -27,12 +27,13 @@ class Settings {
 }
 
 const SUPPORT_EMAIL = 'mohanavenkatesh.a@icloud.com';
-const USER_SETTINGS = ['appearance', 'animationPace', 'lightBrightness', 'shareDeviceName', 'manualIP'];
+const USER_SETTINGS = ['appearance', 'accent', 'customAccent', 'animationPace', 'lightBrightness', 'shareDeviceName', 'manualIP'];
+const ACCENTS = ['gold', 'rose', 'sage', 'lavender', 'silver', 'custom'];
 
 const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) { app.quit(); }
 
-let window = null, core = null, settings = null;
+let window = null, core = null, settings = null, tray = null, trayWindow = null, quitting = false;
 // Development only: a folder to save screenshots of every screen into. The screens are fed pretend states,
 // so in this mode the app never listens for, or sends anything to, a real fan.
 const SHOTS = process.env.ATOM_CONTROL_SHOTS;
@@ -44,11 +45,11 @@ function applyTheme() {
 }
 
 function push() {
-  if (SHOTS || !window || window.isDestroyed()) return;
+  if (SHOTS) return;
   const userSettings = {};
   for (const key of USER_SETTINGS) userSettings[key] = settings.get(key, undefined);
-  window.webContents.send('state', { ...core.snapshot(), settings: userSettings, dark: nativeTheme.shouldUseDarkColors,
-                                     version: app.getVersion() });
+  const state = { ...core.snapshot(), settings: userSettings, dark: nativeTheme.shouldUseDarkColors, version: app.getVersion() };
+  for (const w of [window, trayWindow]) if (w && !w.isDestroyed()) w.webContents.send('state', state);
 }
 
 function createWindow() {
@@ -64,11 +65,52 @@ function createWindow() {
   window.setMenu(null);
   window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   window.once('ready-to-show', () => window.show());
-  if (SHOTS) require('./shots')(window, SHOTS);
+  if (SHOTS) require('./shots')(window, SHOTS, () => trayWindow);
   // Links never open inside the app.
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  // Closing the window keeps Atom Control in the tray, like the Mac app in the menu bar. Quit is in the tray panel.
+  window.on('close', event => { if (!quitting && tray && !SHOTS) { event.preventDefault(); window.hide(); } });
   window.on('closed', () => { window = null; });
+}
+
+function showMain(openSettings) {
+  if (!window) createWindow();
+  if (window.isMinimized()) window.restore();
+  window.show(); window.focus();
+  if (openSettings) window.webContents.send('command', 'settings');
+}
+
+// MARK: Tray: the fan icon by the clock opens a small panel with the dial, like the Mac app's menu-bar panel.
+
+const TRAY_SIZE = { width: 244, height: 300 };
+function createTray() {
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')).resize({ width: 16, height: 16 });
+  tray = new Tray(icon);
+  tray.setToolTip('Atom Control');
+  trayWindow = new BrowserWindow({
+    ...TRAY_SIZE, useContentSize: true, show: false, frame: false, resizable: false, movable: false, minimizable: false,
+    maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, transparent: true,
+    backgroundColor: '#00000000', title: 'Atom Control',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  trayWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { view: 'tray' } });
+  trayWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  trayWindow.webContents.on('will-navigate', event => event.preventDefault());
+  trayWindow.on('blur', () => { if (!SHOTS) trayWindow.hide(); });
+  tray.on('click', () => { if (trayWindow.isVisible()) trayWindow.hide(); else showTray(); });
+}
+/** Opens the panel next to the tray icon: above it on a bottom taskbar, below it on a top one, inside the screen. */
+function showTray() {
+  const icon = tray.getBounds();
+  const area = screen.getDisplayNearestPoint({ x: icon.x, y: icon.y }).workArea;
+  let x = Math.round(icon.x + icon.width / 2 - TRAY_SIZE.width / 2);
+  let y = icon.y > area.y + area.height / 2 ? icon.y - TRAY_SIZE.height - 8 : icon.y + icon.height + 8;
+  x = Math.min(Math.max(x, area.x + 8), area.x + area.width - TRAY_SIZE.width - 8);
+  y = Math.min(Math.max(y, area.y + 8), area.y + area.height - TRAY_SIZE.height - 8);
+  trayWindow.setPosition(x, y);
+  trayWindow.show(); trayWindow.focus();
+  push();
 }
 
 app.whenReady().then(() => {
@@ -77,6 +119,7 @@ app.whenReady().then(() => {
   core = new FanCore(settings, { allowLoopback: process.env.ATOM_CONTROL_PREVIEW === '1' });
   applyTheme();
   createWindow();
+  createTray();
   core.on('change', push);
   nativeTheme.on('updated', push);
   if (!SHOTS) core.start();
@@ -98,7 +141,11 @@ app.whenReady().then(() => {
       case 'sync': core.sync(); break;
       case 'select': if (typeof action.value === 'string') core.select(action.value); break;
       case 'manual': core.connectManually(String(action.value || '')); break;
+      case 'open': if (trayWindow) trayWindow.hide(); showMain(!!action.settings); break;
+      case 'quit': quitting = true; app.quit(); return;
       case 'setting':
+        if (action.key === 'accent' && !ACCENTS.includes(action.value)) break;
+        if (action.key === 'customAccent' && !/^#[0-9A-Fa-f]{6}$/.test(String(action.value))) break;
         if (USER_SETTINGS.includes(action.key)) {
           settings.set(action.key, action.value);
           if (action.key === 'appearance') applyTheme();
@@ -111,5 +158,7 @@ app.whenReady().then(() => {
   ipcMain.on('ready', push);
 });
 
-app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
-app.on('window-all-closed', () => { if (core) core.stop(); if (settings) settings.flush(); app.quit(); });
+app.on('second-instance', () => { if (app.isReady() && core) showMain(false); });
+app.on('before-quit', () => { quitting = true; });
+app.on('will-quit', () => { if (core) core.stop(); if (settings) settings.flush(); });
+app.on('window-all-closed', () => app.quit());

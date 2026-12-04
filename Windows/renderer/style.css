@@ -6,7 +6,6 @@
   --well: rgba(23, 25, 29, .07); --hair: rgba(23, 25, 29, .12); --group: rgba(255, 255, 255, .72);
   --card: #fff; --hub: rgb(241, 236, 228); --green: rgb(48, 209, 88); --scrim: rgba(0, 0, 0, .1);
   --ground: linear-gradient(rgb(250, 247, 241), rgb(241, 236, 228) 50%, rgb(232, 224, 212));
-  --accent: var(--gold); --accent-hi: var(--gold-hi); --accent-lo: var(--gold-lo); --on-accent: var(--on-gold);
   --dial: clamp(210px, calc(100vh - 460px), 360px);
   color-scheme: light;
 }
@@ -21,6 +20,35 @@
     color-scheme: dark;
   }
 }
+/* Accent (Settings > Appearance): gold unless changed. The --accent tones are set on body so they follow it. */
+body { --accent: var(--gold); --accent-hi: var(--gold-hi); --accent-lo: var(--gold-lo); --on-accent: var(--on-gold); --gold-text: rgb(140, 104, 44); }
+body[data-accent="rose"] { --gold: rgb(214, 132, 124); --gold-hi: rgb(240, 186, 178); --gold-lo: rgb(176, 96, 90); --gold-text: rgb(160, 72, 66); }
+body[data-accent="sage"] { --gold: rgb(128, 170, 128); --gold-hi: rgb(186, 214, 182); --gold-lo: rgb(88, 130, 90); --gold-text: rgb(66, 112, 70); }
+body[data-accent="lavender"] { --gold: rgb(156, 138, 220); --gold-hi: rgb(204, 192, 244); --gold-lo: rgb(112, 94, 186); --gold-text: rgb(98, 78, 176); }
+body[data-accent="silver"] { --gold: rgb(168, 174, 184); --gold-hi: rgb(220, 224, 230); --gold-lo: rgb(122, 128, 140); --gold-text: rgb(86, 92, 104); }
+@media (prefers-color-scheme: dark) {
+  body { --gold-text: rgb(212, 178, 122); }
+  body[data-accent="rose"] { --gold: rgb(226, 150, 142); --gold-hi: rgb(246, 200, 192); --gold-lo: rgb(184, 104, 98); --gold-text: var(--gold); }
+  body[data-accent="sage"] { --gold: rgb(150, 190, 150); --gold-hi: rgb(200, 226, 196); --gold-lo: rgb(98, 142, 100); --gold-text: var(--gold); }
+  body[data-accent="lavender"] { --gold: rgb(176, 160, 232); --gold-hi: rgb(214, 204, 250); --gold-lo: rgb(126, 108, 196); --gold-text: var(--gold); }
+  body[data-accent="silver"] { --gold: rgb(196, 200, 208); --gold-hi: rgb(236, 238, 242); --gold-lo: rgb(140, 146, 156); --gold-text: var(--gold); }
+}
+.swatches { display: flex; justify-content: space-between; padding: 0 4px; }
+.swatch { width: 38px; height: 38px; border-radius: 50%; padding: 4px; box-shadow: inset 0 0 0 2px transparent; }
+.swatch::before { content: ""; display: block; width: 100%; height: 100%; border-radius: 50%; }
+.swatch.on { box-shadow: inset 0 0 0 2px var(--fg); }
+.swatch[data-value="gold"]::before { background: linear-gradient(135deg, rgb(240, 220, 176), rgb(212, 178, 122), rgb(170, 130, 70)); }
+.swatch[data-value="rose"]::before { background: linear-gradient(135deg, rgb(246, 200, 192), rgb(226, 150, 142), rgb(184, 104, 98)); }
+.swatch[data-value="sage"]::before { background: linear-gradient(135deg, rgb(200, 226, 196), rgb(150, 190, 150), rgb(98, 142, 100)); }
+.swatch[data-value="lavender"]::before { background: linear-gradient(135deg, rgb(214, 204, 250), rgb(176, 160, 232), rgb(126, 108, 196)); }
+.swatch[data-value="silver"]::before { background: linear-gradient(135deg, rgb(236, 238, 242), rgb(196, 200, 208), rgb(140, 146, 156)); }
+.swatches { position: relative; }
+.swatch.custom { position: relative; }
+.swatch.custom::before { background: var(--swatch-fill, conic-gradient(rgb(235, 87, 87), rgb(240, 200, 80), rgb(110, 200, 120), rgb(80, 190, 220), rgb(90, 120, 230), rgb(190, 100, 220), rgb(235, 87, 87))); }
+.swatch.custom.empty::after { content: "+"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 800 17px/1 system-ui, sans-serif; text-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+/* The colour input is invisible, under the custom dot, so the picker opens beside it. */
+.color-input { position: absolute; right: 4px; bottom: 0; width: 38px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+
 /* Boost: one solid ice blue for the ring, the fan and Power together. */
 body.boost { --accent: var(--boost); --accent-hi: var(--boost); --accent-lo: var(--boost); --on-accent: var(--on-boost); }
 
@@ -28,7 +56,7 @@ body.boost { --accent: var(--boost); --accent-hi: var(--boost); --accent-lo: var
 html, body { height: 100%; }
 body {
   background: var(--ground) fixed; color: var(--fg); overflow: hidden; user-select: none;
-  font: 14px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font: 500 14px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
@@ -44,7 +72,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 
 /* Main screen */
 main { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 18px 20px 14px; }
-.title { font-size: 26px; font-weight: 300; letter-spacing: .2px; padding: 6px 18px; border-radius: 14px; }
+.title { font-size: 26px; font-weight: 400; letter-spacing: .2px; padding: 6px 18px; border-radius: 14px; }
 .fan { width: 84px; height: 84px; margin-top: 8px; flex: none; }
 .dial { position: relative; width: var(--dial); height: var(--dial); margin-top: 14px; flex: none; touch-action: none; border-radius: 50%; }
 .dial svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -61,8 +89,8 @@ body.boost .halo { opacity: .22; animation: breathe 3.2s ease-in-out infinite; }
 .knob { fill: #fff; stroke: none; filter: drop-shadow(0 0 8px var(--accent)) drop-shadow(0 2px 4px rgba(0, 0, 0, .35)); }
 .ghost { stroke: var(--accent); stroke-width: 1.5; }
 .read { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
-.glyph { font-size: calc(var(--dial) * .34); font-weight: 200; line-height: 1; letter-spacing: -1px; transition: opacity .2s; }
-.glyph.word { font-size: calc(var(--dial) * .2); font-weight: 300; }
+.glyph { font-size: calc(var(--dial) * .34); font-weight: 300; line-height: 1; letter-spacing: -1px; transition: opacity .2s; }
+.glyph.word { font-size: calc(var(--dial) * .2); font-weight: 400; }
 .glyph-label { font-size: 12px; letter-spacing: 1.5px; color: var(--muted); margin-top: 8px; min-height: 16px; }
 .dim .glyph, .dim .fill-arc, .dim .knob { opacity: .5; }
 .chev-up { position: absolute; left: 50%; top: 84%; transform: translate(-50%, -50%); width: 56px; height: 40px; border-radius: 20px; }
@@ -80,6 +108,31 @@ body.boost .halo { opacity: .22; animation: breathe 3.2s ease-in-out infinite; }
 .power:disabled, .dial.disabled { opacity: .45; }
 .text-link { font-size: 15px; padding: 12px 28px; margin-top: 4px; border-radius: 14px; }
 
+/* Tray panel: the dial, small, with Power in its foot. Only shown in the window opened from the tray icon. */
+.tray-top, .tray-foot { display: none; }
+body.tray { background: transparent; }
+body.tray main { height: auto; padding: 10px 14px 12px; border-radius: 12px; background: var(--ground);
+  box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+body.tray #title, body.tray #fan, body.tray #openSpeed, body.tray #conn, body.tray #note, body.tray main > .grow,
+body.tray #openSettings, body.tray .page, body.tray .scrim { display: none !important; }
+body.tray .tray-top { display: flex; align-items: center; gap: 6px; align-self: stretch; }
+body.tray .tray-foot { display: flex; align-items: center; gap: 14px; align-self: stretch; margin-top: 4px; }
+.tray-status { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot.bad { background: rgb(235, 87, 87); }
+.tray-light { width: 28px; height: 28px; border-radius: 50%; background: var(--well); box-shadow: inset 0 0 0 1px var(--hair);
+  display: grid; place-items: center; flex: none; }
+.tray-light svg { width: 15px; height: 15px; }
+.tray-light.on { background: var(--accent); color: var(--on-accent); }
+.tray-light:disabled { opacity: .45; }
+.tray-foot button { font-size: 11px; color: var(--muted); }
+.tray-foot button:hover { color: var(--fg); }
+body.tray { --dial: 216px; }
+body.tray .dial { margin-top: 4px; }
+body.tray .glyph-label { font-size: 10px; margin-top: 4px; }
+body.tray .power { position: absolute; left: 50%; bottom: 8px; width: 42px; height: 42px; margin-left: -21px; }
+body.tray .power svg { position: static; width: 17px; height: 17px; }
+body.tray .power:active { transform: scale(.94); }
+
 /* Full-screen pages */
 .page { position: fixed; inset: 0; background: var(--ground); display: flex; flex-direction: column; align-items: center;
   padding: 24px 24px 14px; z-index: 5; }
@@ -90,7 +143,7 @@ body.boost .halo { opacity: .22; animation: breathe 3.2s ease-in-out infinite; }
 .badge-fan { width: 72px; height: 72px; }
 .badge-icon svg { width: 46px; height: 46px; stroke-width: 1.3; color: var(--muted); }
 .badge-icon.warn svg { color: var(--gold); }
-.page-title { font-size: 30px; font-weight: 300; text-align: center; margin-top: 28px; }
+.page-title { font-size: 30px; font-weight: 400; text-align: center; margin-top: 28px; }
 .page-text { font-size: 15px; color: var(--muted); text-align: center; margin-top: 10px; padding: 0 12px; line-height: 1.5; }
 .tips { display: flex; flex-direction: column; gap: 14px; margin-top: 28px; align-self: stretch; padding: 18px 20px; border-radius: 22px;
   background: var(--group); box-shadow: inset 0 0 0 1px var(--hair); }
@@ -101,13 +154,13 @@ body.boost .halo { opacity: .22; animation: breathe 3.2s ease-in-out infinite; }
 .wide.primary { background: var(--fg); color: var(--on-fg); box-shadow: none; }
 .wide:active { transform: scale(.985); }
 .connecting-fan { width: 96px; height: 96px; }
-.connecting-title { font-size: 22px; font-weight: 300; margin-top: 26px; }
+.connecting-title { font-size: 22px; font-weight: 400; margin-top: 26px; }
 .connecting-text { font-size: 13px; letter-spacing: .4px; color: var(--muted); margin-top: 6px; }
 
 /* Settings */
 .settings { padding: 0; align-items: stretch; z-index: 6; }
 .settings-bar { display: flex; align-items: center; gap: 14px; padding: 16px 20px 8px; }
-.settings-bar h2 { font-size: 26px; font-weight: 300; }
+.settings-bar h2 { font-size: 26px; font-weight: 400; }
 .round { width: 48px; height: 48px; border-radius: 50%; background: var(--well); box-shadow: inset 0 0 0 1px var(--hair); display: grid; place-items: center; }
 .round svg { width: 22px; height: 22px; }
 .settings-body { flex: 1; overflow-y: auto; padding: 4px 20px 28px; }
@@ -142,8 +195,7 @@ input[type=range]:disabled { opacity: .45; }
 .about { display: flex; align-items: center; gap: 14px; padding: 16px; }
 .about img { width: 52px; height: 52px; border-radius: 12px; }
 .about small { display: block; color: var(--muted); font-size: 13px; }
-.linkish { color: var(--gold); font-size: 14px; }
-@media (prefers-color-scheme: light) { .linkish { color: rgb(140, 104, 44); } }
+.linkish { color: var(--gold-text); font-size: 14px; }
 
 /* Cards that rise from the bottom */
 .scrim { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; padding: 12px;
@@ -158,7 +210,7 @@ input[type=range]:disabled { opacity: .45; }
 .card-icon { width: 76px; height: 76px; border-radius: 50%; background: var(--well); display: grid; place-items: center; flex: none; }
 .card-icon svg { width: 32px; height: 32px; color: var(--gold); }
 .kicker { font-size: 13px; letter-spacing: .4px; color: var(--muted); }
-.card-name { font-size: 30px; font-weight: 300; line-height: 1.2; }
+.card-name { font-size: 30px; font-weight: 400; line-height: 1.2; }
 .card-hint { font-size: 13px; color: var(--muted); }
 .stops { position: relative; height: 44px; border-radius: 22px; background: var(--well); box-shadow: inset 0 0 0 1px var(--hair); margin-top: 34px; touch-action: none; }
 .stops i { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--fg); opacity: .4; }
@@ -168,9 +220,9 @@ input[type=range]:disabled { opacity: .45; }
 .stops.disabled { opacity: .45; }
 .stop-labels { position: relative; height: 18px; margin-top: 12px; font-size: 12px; color: var(--muted); }
 .stop-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.stop-labels span.on { color: var(--fg); font-weight: 600; }
+.stop-labels span.on { color: var(--fg); font-weight: 700; }
 .card .wide { margin-top: 34px; width: 100%; }
-.card-title { font-size: 24px; font-weight: 300; margin: 22px 4px 12px; }
+.card-title { font-size: 24px; font-weight: 400; margin: 22px 4px 12px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; font-size: 15px; }
 .kv + .kv { box-shadow: inset 0 1px 0 var(--hair); }
 .kv span:last-child { color: var(--muted); text-align: right; }

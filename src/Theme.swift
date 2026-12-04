@@ -29,10 +29,52 @@ enum Appearance: String, CaseIterable, Identifiable {
 
 /// The colour of the dial, the fan and the lit controls. Stored under `Accent.key`. Blue is kept for Boost.
 enum Accent: String, CaseIterable, Identifiable {
-    case gold, rose, sage, lavender, silver
+    case gold, rose, sage, lavender, silver, custom
     static let key = "accent"
+    /// The colour picked for `.custom`, as "#RRGGBB".
+    static let customKey = "customAccent"
+    static let presets: [Accent] = [.gold, .rose, .sage, .lavender, .silver]
     var id: String { rawValue }
     var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
+
+/// Turns one picked colour into the four accent tones (base, highlight, shade, text) for dark or light mode.
+/// The Windows (renderer/app.js) and Android (MainActivity) apps take the same steps, so a colour looks alike everywhere.
+enum CustomAccent {
+    typealias RGB = (r: Double, g: Double, b: Double)   // 0...255
+    static let starter = "#4FB6A8"
+    private static let white: RGB = (255, 255, 255), black: RGB = (0, 0, 0)
+    /// Drawn on the accent (Power glyph, chosen pills) and the light-mode ground the text tone sits on.
+    private static let ink: RGB = (23, 25, 29), paper: RGB = (241, 236, 228)
+
+    static func parse(_ hex: String) -> RGB? {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let v = Int(digits, radix: 16) else { return nil }
+        return (Double((v >> 16) & 255), Double((v >> 8) & 255), Double(v & 255))
+    }
+    static func hex(_ c: RGB) -> String {
+        String(format: "#%02X%02X%02X", Int(c.r.rounded()), Int(c.g.rounded()), Int(c.b.rounded()))
+    }
+    static func tones(_ hex: String, dark: Bool) -> [RGB] {
+        var base = parse(hex) ?? parse(starter)!
+        // Lighten a deep colour until the dark glyphs drawn on it stay readable.
+        for _ in 0..<20 where contrast(base, ink) < 4.5 { base = mix(base, white, 0.12) }
+        if dark { return [base, mix(base, white, 0.5), mix(base, black, 0.25), base] }
+        var text = mix(base, black, 0.35)
+        for _ in 0..<20 where contrast(text, paper) < 4.5 { text = mix(text, black, 0.12) }
+        return [mix(base, black, 0.06), mix(base, white, 0.4), mix(base, black, 0.2), text]
+    }
+    private static func mix(_ a: RGB, _ b: RGB, _ t: Double) -> RGB {
+        ((a.r + (b.r - a.r) * t).rounded(), (a.g + (b.g - a.g) * t).rounded(), (a.b + (b.b - a.b) * t).rounded())
+    }
+    private static func luminance(_ c: RGB) -> Double {
+        func lin(_ v: Double) -> Double { let s = v / 255; return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+    private static func contrast(_ a: RGB, _ b: RGB) -> Double {
+        let x = luminance(a), y = luminance(b)
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
 }
 
 /// Colours that switch between light and dark mode. Gold stays the same in both.

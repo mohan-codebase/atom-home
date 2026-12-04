@@ -11,6 +11,36 @@ let card = null;           // 'speed' | 'timer' | 'devices' | 'connect' | null
 let cardDrag = null;       // stop under the pointer while dragging a card's track
 let settingsOpen = false;
 let timerChoice = 0;       // the fan doesn't report its timer, so this is what this PC last asked for
+// The small panel opened from the tray icon loads this same page with ?view=tray: the dial, Power in its foot,
+// a Light button and three links. No pages, cards or Settings there; those open in the main window.
+const TRAY = new URLSearchParams(location.search).get('view') === 'tray';
+const ACCENTS = [['gold', 'Gold'], ['rose', 'Rose'], ['sage', 'Sage'], ['lavender', 'Lavender'], ['silver', 'Silver']];
+
+// Custom accent: one picked colour becomes the four tones (base, highlight, shade, text).
+// Same steps as CustomAccent in src/Theme.swift and customTones() in the Android MainActivity.
+const STARTER = '#4FB6A8';
+const parseHex = h => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return null; const v = parseInt(m[1], 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+const mixRGB = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
+const luminance = c => { const l = c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+function customTones(hex, dark) {
+  const W = [255, 255, 255], K = [0, 0, 0], INK = [23, 25, 29], PAPER = [241, 236, 228];
+  let base = parseHex(hex) || parseHex(STARTER);
+  for (let i = 0; i < 20 && contrast(base, INK) < 4.5; i++) base = mixRGB(base, W, 0.12);   // keep dark glyphs on it readable
+  if (dark) return [base, mixRGB(base, W, 0.5), mixRGB(base, K, 0.25), base];
+  let text = mixRGB(base, K, 0.35);
+  for (let i = 0; i < 20 && contrast(text, PAPER) < 4.5; i++) text = mixRGB(text, K, 0.12);
+  return [mixRGB(base, K, 0.06), mixRGB(base, W, 0.4), mixRGB(base, K, 0.2), text];
+}
+const rgbCSS = c => `rgb(${c.join(', ')})`;
+const isDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+/** Sets the custom tones on body (or clears them when hex is null). The tones depend on light or dark, so this runs on every render. */
+function applyCustomAccent(hex) {
+  const names = ['--gold', '--gold-hi', '--gold-lo', '--gold-text'];
+  if (!hex) { for (const n of names) document.body.style.removeProperty(n); return; }
+  customTones(hex, isDark()).forEach((c, i) => document.body.style.setProperty(names[i], rgbCSS(c)));
+}
+if (TRAY) { document.body.classList.add('tray'); $('dial').appendChild($('power')); }
 
 const ICONS = {
   bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>',
@@ -171,6 +201,9 @@ dial.addEventListener('pointercancel', () => endDial(true));
 function render() {
   if (!S) return;
   const v = view();
+  const accent = S.settings.accent === 'custom' || ACCENTS.some(([a]) => a === S.settings.accent) ? S.settings.accent : 'gold';
+  if (document.body.dataset.accent !== accent) document.body.dataset.accent = accent;
+  applyCustomAccent(accent === 'custom' ? (parseHex(S.settings.customAccent) ? S.settings.customAccent : STARTER) : null);
   const css = getComputedStyle(document.body);
   document.body.classList.toggle('boost', v.boost);
   document.body.classList.toggle('off', !v.running);
@@ -212,6 +245,7 @@ function render() {
   power.setAttribute('aria-pressed', String(v.powerShown));
 
   if (v.known && !v.known.power) timerChoice = 0;
+  if (TRAY) { renderTray(v); return; }
   renderPages(v);
   if (settingsOpen) renderSettings(v);
   if (card) renderCard(v);
@@ -281,6 +315,10 @@ function settingsHTML(v) {
       'The fan reports its state only when something changes. Light and sleep show its report; brightness and the timer are sent but not confirmed.') +
     group('Appearance',
       `<div class="block"><span>Theme</span>${segmented('appearance', [['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], set.appearance || 'system')}</div>` +
+      `<div class="block"><span>Accent</span><div class="swatches" data-name="accent">` +
+        ACCENTS.map(([value, label]) => `<button type="button" class="swatch ${value === (set.accent || 'gold') ? 'on' : ''}" data-value="${value}" aria-label="${label}" aria-pressed="${value === (set.accent || 'gold')}"></button>`).join('') +
+        customSwatchHTML(set) +
+      '</div></div>' +
       `<div class="block"><span>Fan animation speed</span><input type="range" id="pace" min="0.5" max="1.5" step="0.1" value="${pace}" aria-label="Animation pace"></div>`,
       'Automatic follows your Windows light or dark setting. Animation is visual only and doesn’t change motor speed.') +
     group('Connection',
@@ -294,6 +332,15 @@ function settingsHTML(v) {
       `<div class="kv"><span>Supported fans</span><span>Renesa Elite · S1, S2, S3</span></div>`,
       'No account, cloud service or analytics. Atom Control talks only to fans and other Atom Control apps on your local Wi-Fi. ' +
       'Independent app, not affiliated with or endorsed by Atomberg. © 2026 Mohanavenkatesh A.');
+}
+
+/** The sixth dot: your own colour. With none picked yet, or once it is chosen, a click opens the colour picker;
+ *  otherwise a click chooses the colour picked before. The hidden colour input sits under the dot so the picker opens there. */
+function customSwatchHTML(set) {
+  const hex = parseHex(set.customAccent) ? set.customAccent : '', chosen = set.accent === 'custom';
+  return `<button type="button" class="swatch custom ${chosen ? 'on' : ''} ${hex ? '' : 'empty'}" id="customSwatch" data-color="${esc(hex)}" data-dark="${isDark()}" ` +
+    `aria-label="${hex ? 'Custom colour' : 'Pick a custom colour'}" aria-pressed="${chosen}"></button>` +
+    `<input type="color" id="customColor" class="color-input" value="${esc((hex || STARTER).toLowerCase())}" tabindex="-1" aria-hidden="true">`;
 }
 
 function renderSettings(v, fresh) {
@@ -315,9 +362,30 @@ function renderSettings(v, fresh) {
   on('shareName', 'click', e => send({ type: 'setting', key: 'shareDeviceName', value: e.currentTarget.getAttribute('aria-checked') !== 'true' }));
   on('pace', 'change', e => { send({ type: 'setting', key: 'animationPace', value: Number(e.target.value) }); e.target.blur(); });
   on('support', 'click', () => send({ type: 'support' }));
-  for (const g of body.querySelectorAll('.segmented')) {
-    g.addEventListener('click', e => { const b = e.target.closest('button'); if (b) send({ type: 'setting', key: 'appearance', value: b.dataset.value }); });
+  for (const g of body.querySelectorAll('.segmented, .swatches')) {
+    g.addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.value) send({ type: 'setting', key: g.dataset.name, value: b.dataset.value }); });
   }
+  const swatch = $('customSwatch');
+  if (swatch && swatch.dataset.color) {
+    const t = customTones(swatch.dataset.color, isDark());
+    swatch.style.setProperty('--swatch-fill', `linear-gradient(135deg, ${rgbCSS(t[1])}, ${rgbCSS(t[0])}, ${rgbCSS(t[2])})`);
+  }
+  on('customSwatch', 'click', () => {
+    if (S.settings.accent !== 'custom' && parseHex(S.settings.customAccent)) send({ type: 'setting', key: 'accent', value: 'custom' });
+    else $('customColor').click();
+  });
+  on('customColor', 'input', e => {   // preview while picking
+    applyCustomAccent(e.target.value);
+    paint.accent = getComputedStyle(document.body).getPropertyValue('--accent').trim();
+  });
+  on('customColor', 'change', e => {
+    const hex = e.target.value.toUpperCase();
+    S.settings = { ...S.settings, customAccent: hex, accent: 'custom' };   // show it now; the saved copy follows
+    send({ type: 'setting', key: 'customAccent', value: hex });
+    send({ type: 'setting', key: 'accent', value: 'custom' });
+    e.target.blur();
+  });
+  on('customColor', 'blur', () => render());   // picker closed: drop an unsaved preview
 }
 function openSettings() { settingsOpen = true; $('settings').hidden = false; renderSettings(view(), true); }
 function closeSettings() { settingsOpen = false; $('settings').hidden = true; }
@@ -455,6 +523,26 @@ document.addEventListener('keydown', e => {
   else if ((e.key === 'ArrowUp' || e.key === 'ArrowRight') && v.level < 6) { sendSpeed(Math.max(v.pendingSpeed, v.level) + 1 > 6 ? 6 : Math.max(v.pendingSpeed, v.level) + 1); e.preventDefault(); }
   else if ((e.key === 'ArrowDown' || e.key === 'ArrowLeft') && v.level > 1) { sendSpeed((v.pendingSpeed || v.level) - 1 < 1 ? 1 : (v.pendingSpeed || v.level) - 1); e.preventDefault(); }
 });
+
+// MARK: Tray panel
+
+function renderTray(v) {
+  const fan = v.fan;
+  $('trayDot').className = `dot ${fan && fan.online && fan.supported ? 'on' : fan ? 'bad' : ''}`;
+  $('trayStatus').textContent = !fan ? 'Looking for your fan' : !fan.online ? 'Offline' : !fan.supported ? 'Not supported'
+    : v.live ? S.connectionSummary : 'Connected · last known';
+  const light = $('trayLight');
+  light.classList.toggle('on', v.lightOn);
+  light.disabled = !S.ready;
+  light.setAttribute('aria-pressed', String(v.lightOn));
+}
+if (TRAY) {
+  $('trayLight').onclick = () => send({ type: 'light' });
+  $('trayOpen').onclick = () => send({ type: 'open' });
+  $('traySettings').onclick = () => send({ type: 'open', settings: true });
+  $('trayQuit').onclick = () => send({ type: 'quit' });
+}
+window.atom.onCommand(command => { if (command === 'settings' && !TRAY) { closeCard(); openSettings(); } });
 
 window.atom.onState(state => {
   const wasWaiting = card === 'connect' && !(S && S.fan && S.fan.online);

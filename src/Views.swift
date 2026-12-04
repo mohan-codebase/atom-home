@@ -34,7 +34,7 @@ struct FanView: View {
                 ConnectionStatusButton(store: store)
                 Spacer()
                 Button { openSettingsWindow() } label: {
-                    Image(systemName: "slider.horizontal.3").font(.system(size: 14)).frame(width: 28, height: 28).contentShape(Rectangle())
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium)).frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(soft).accessibilityLabel("Settings").help("Settings (⌘,)")
             }
@@ -73,7 +73,7 @@ struct FanView: View {
             }
             if let message {
                 Text(message)
-                    .font(.system(size: 11)).foregroundStyle(Color.goldText)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.goldText)
                     .multilineTextAlignment(.center).lineLimit(2)
             }
         }
@@ -83,7 +83,7 @@ struct FanView: View {
     private func round(_ symbol: String, label: String, size: CGFloat, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size * 0.36))
+                .font(.system(size: size * 0.36, weight: .medium))
                 .frame(width: size, height: size)
                 .foregroundStyle(active ? Color.black.opacity(0.85) : Color.ink)
                 .background(Circle().fill(active ? gold : Color.ink.opacity(0.07)))

@@ -38,11 +38,11 @@ struct MenuBarPanel: View {
             VStack(spacing: 4) {
                 HStack(spacing: 6) {
                     Circle().fill(dot(p)).frame(width: 6, height: 6)
-                    Text(status).font(.system(size: 11)).foregroundStyle(p.muted).lineLimit(1)
+                    Text(status).font(.system(size: 11, weight: .medium)).foregroundStyle(p.muted).lineLimit(1)
                     Spacer(minLength: 8)
                     Button { store.send(.light(store.nextLight())) } label: {
                         Image(systemName: lightOn ? "lightbulb.fill" : "lightbulb")
-                            .font(.system(size: 12))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(lightOn ? p.onGold : p.fg)
                             .frame(width: 28, height: 28)
                             .background(Circle().fill(lightOn ? AnyShapeStyle(p.gold) : AnyShapeStyle(p.well)))
@@ -85,6 +85,6 @@ struct MenuBarPanel: View {
 
     private func link(_ p: Palette, _ label: String, action: @escaping () -> Void) -> some View {
         Button(label, action: action)
-            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(p.muted)
+            .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(p.muted)
     }
 }

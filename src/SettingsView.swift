@@ -12,9 +12,9 @@ private let gold = Color(red: 0.85, green: 0.72, blue: 0.49)
 /// Standard About panel with production details, shown from the app menu.
 @MainActor func showAboutPanel() {
     let credits = NSMutableAttributedString()
-    let body: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
-    credits.append(NSAttributedString(string: "Designed and developed by\n\(AppInfo.developer)\n", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.labelColor]))
-    credits.append(NSAttributedString(string: AppInfo.supportEmail + "\n\n", attributes: [.font: NSFont.systemFont(ofSize: 11), .link: AppInfo.supportURL]))
+    let body: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor]
+    credits.append(NSAttributedString(string: "Designed and developed by\n\(AppInfo.developer)\n", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.labelColor]))
+    credits.append(NSAttributedString(string: AppInfo.supportEmail + "\n\n", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .link: AppInfo.supportURL]))
     credits.append(NSAttributedString(string: AppInfo.disclaimer, attributes: body))
     let centered = NSMutableParagraphStyle(); centered.alignment = .center
     credits.addAttribute(.paragraphStyle, value: centered, range: NSRange(location: 0, length: credits.length))
@@ -140,7 +140,7 @@ private struct AboutSettings: View {
         VStack(spacing: 14) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84)
             VStack(spacing: 4) {
-                Text(AppInfo.name).font(.title2.weight(.semibold))
+                Text(AppInfo.name).font(.title2.weight(.bold))
                 Text(AppInfo.versionLine).foregroundStyle(.secondary)
             }
             Form {
@@ -154,7 +154,7 @@ private struct AboutSettings: View {
                 Text(AppInfo.disclaimer).fixedSize(horizontal: false, vertical: true)
                 Text(AppInfo.copyright)
             }
-            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            .font(.caption.weight(.medium)).foregroundStyle(.secondary).multilineTextAlignment(.center)
             .padding(.horizontal, 24)
         }
         .padding(.top, 18).padding(.bottom, 20)

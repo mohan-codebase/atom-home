@@ -9,6 +9,12 @@
 </head>
 <body>
 <main id="main">
+  <div id="trayTop" class="tray-top">
+    <span id="trayDot" class="dot"></span><span id="trayStatus" class="tray-status"></span>
+    <button id="trayLight" class="tray-light" type="button" aria-label="Light">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg>
+    </button>
+  </div>
   <button id="title" class="title" type="button" aria-haspopup="dialog">Atom Control</button>
   <canvas id="fan" class="fan" role="img" aria-label="Fan"></canvas>
 
@@ -39,6 +45,10 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
   </button>
   <button id="openSettings" class="text-link" type="button">Settings</button>
+  <div id="trayFoot" class="tray-foot">
+    <button id="trayOpen" type="button">Open</button><button id="traySettings" type="button">Settings</button>
+    <span class="grow"></span><button id="trayQuit" type="button">Quit</button>
+  </div>
 </main>
 
 <section id="problem" class="page" hidden>

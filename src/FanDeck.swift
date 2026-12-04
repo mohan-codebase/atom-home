@@ -68,22 +68,22 @@ struct FanDeck: View {
         VStack(spacing: 8) {
             if !headline.isEmpty {
                 Text(headline)
-                    .font(.system(size: headlineSize, weight: .bold))   // iOS large-title style (SF Pro Bold)
+                    .font(.system(size: headlineSize, weight: .heavy))   // iOS large-title style (SF Pro Bold)
                     .foregroundStyle(Color.ink)
                     .contentTransition(.numericText())
                     .animation(.default, value: headline)
                     .lineLimit(1).minimumScaleFactor(0.7)
                 if let line = store.statusLine {   // e.g. "Setting speed 3… waiting for the fan"
-                    Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(line).font(.footnote.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
                 } else if let doing {
                     VStack(spacing: 2) {
                         if !doing.isEmpty { Text(doing).foregroundStyle(Color.ink.opacity(0.6)) }
                         if let lastChange { Text(lastChange).foregroundStyle(Color.ink.opacity(0.4)) }
                     }
-                    .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                    .font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.85)
                 }
             } else if let line = store.statusLine {
-                Text(line).font(.subheadline).foregroundStyle(.secondary)
+                Text(line).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).lineLimit(2)
             }
             if store.fans.count > 1 {
@@ -92,7 +92,7 @@ struct FanDeck: View {
                 }
             }
             if let message {
-                Text(message).font(.footnote).foregroundStyle(Color.goldText)
+                Text(message).font(.footnote.weight(.medium)).foregroundStyle(Color.goldText)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -142,7 +142,7 @@ struct FanDeck: View {
             VStack(spacing: 0) {
                 ForEach(Array((1...6).reversed()), id: \.self) { step in
                     Text(step == 6 ? "B" : "\(step)")
-                        .font(.system(size: 17, weight: step == level ? .bold : .medium, design: .rounded))
+                        .font(.system(size: 17, weight: step == level ? .heavy : .semibold, design: .rounded))
                         .foregroundStyle(step <= level ? Color.black.opacity(step == level ? 0.85 : 0.45)
                                                        : Color.ink.opacity(0.38))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -232,13 +232,13 @@ struct FanDeck: View {
                 ZStack {
                     Circle().fill(style.iconFill)
                     if busy { ProgressView().tint(style.icon) }
-                    else { Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(style.icon) }
+                    else { Image(systemName: icon).font(.system(size: 17, weight: .bold)).foregroundStyle(style.icon) }
                 }
                 .frame(width: 42, height: 42)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(label).font(.system(size: 17, weight: .semibold, design: .rounded)).foregroundStyle(style.title)
+                    Text(label).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(style.title)
                         .lineLimit(1).minimumScaleFactor(0.8)
-                    Text(detail).font(.system(size: 13)).foregroundStyle(style.detail)
+                    Text(detail).font(.system(size: 13, weight: .medium)).foregroundStyle(style.detail)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 0)

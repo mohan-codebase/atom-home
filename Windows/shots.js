@@ -33,12 +33,13 @@ const SCENES = [
   ['10-connect-by-ip', {}, "openCard('connect')"],
   ['11-settings', { fan: fan(0x33) }, 'openSettings()'],
   ['12-settings-more', { fan: fan(0x33) }, "openSettings(); document.getElementById('settingsBody').scrollTop = 900"],
+  ['12b-settings-custom', { fan: fan(0x33), settings: { ...base.settings, accent: 'custom', customAccent: '#E0763C' } }, "openSettings(); document.getElementById('settingsBody').scrollTop = 900"],
   ['13-searching', { ...gone, fan: null, fans: [], connectionSummary: 'Searching for fan' }],
   ['14-offline', { ...gone, fan: fan(0x13, { online: false, lastSeen: '40s ago' }), connectionSummary: 'Offline · seen 40s ago' }],
   ['15-unsupported', { ...gone, fan: fan(null, { series: 'I1', supported: false }), connectionSummary: 'Series I1 not supported' }],
 ];
 
-module.exports = function takeShots(window, folder) {
+module.exports = function takeShots(window, folder, getTray) {
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const run = code => window.webContents.executeJavaScript(code);
   const save = async name => fs.writeFileSync(path.join(folder, `${name}.png`), (await window.webContents.capturePage()).toPNG());
@@ -53,6 +54,17 @@ module.exports = function takeShots(window, folder) {
         if (open) await run(open);
         await wait(900);   // let cards rise and the fan reach its speed
         await save(`${name}-${theme}`);
+      }
+      // The tray panel, in every accent.
+      const tray = getTray && getTray();
+      if (tray) {
+        tray.setPosition(40, 40); tray.showInactive();
+        for (const accent of ['gold', 'rose', 'sage', 'lavender', 'silver', 'custom']) {
+          tray.webContents.send('state', { ...base, settings: { ...base.settings, accent, customAccent: '#E0763C' }, dark: theme === 'dark', version: app.getVersion() });
+          await wait(700);
+          fs.writeFileSync(path.join(folder, `tray-${accent}-${theme}.png`), (await tray.webContents.capturePage()).toPNG());
+        }
+        tray.hide();
       }
     }
     app.quit();

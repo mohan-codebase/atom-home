@@ -29,7 +29,37 @@ public class MainActivity extends Activity {
     static int GOLD=Color.rgb(207,174,120), FG=Color.rgb(244,239,231), BG=Color.rgb(13,15,18), SURF=Color.rgb(21,24,29), WELL=Color.rgb(21,24,29), MUTED=Color.rgb(156,151,143), TILE=Color.rgb(27,31,38), KEY=Color.rgb(244,239,231), INK=Color.rgb(13,15,18);
     static final String[] THEMES={"system","light","dark"}, THEME_TITLES={"Automatic","Light","Dark"};
     static final String[] TIMER_TITLES={"Off","1 hour","2 hours","3 hours","6 hours"};
-    static int goldText(){return DARK?GOLD:Color.rgb(140,104,44);}
+    /** Accent colours, the same as the Mac and Windows apps: base, highlight, shade and text tones, dark then light. The fields keep the name GOLD from when it was the only one. */
+    static final String[] ACCENTS={"gold","rose","sage","lavender","silver"}, ACCENT_TITLES={"Gold","Rose","Sage","Lavender","Silver"};
+    static final int[][][] ACCENT_TONES={
+        {{212,178,122,240,220,176,170,130,70,212,178,122},{198,162,102,232,208,160,172,134,76,140,104,44}},
+        {{226,150,142,246,200,192,184,104,98,226,150,142},{214,132,124,240,186,178,176,96,90,160,72,66}},
+        {{150,190,150,200,226,196,98,142,100,150,190,150},{128,170,128,186,214,182,88,130,90,66,112,70}},
+        {{176,160,232,214,204,250,126,108,196,176,160,232},{156,138,220,204,192,244,112,94,186,98,78,176}},
+        {{196,200,208,236,238,242,140,146,156,196,200,208},{168,174,184,220,224,230,122,128,140,86,92,104}}};
+    static int GOLD_TEXT=Color.rgb(212,178,122);
+    static int goldText(){return GOLD_TEXT;}
+    static int tone(int[] t,int i){return Color.rgb(t[i*3],t[i*3+1],t[i*3+2]);}
+    int accentIndex(){return Math.max(0,Arrays.asList(ACCENTS).indexOf(accentName()));}
+    String accentName(){return getPreferences(0).getString("accent","gold");}
+    String customHex(){return getPreferences(0).getString("customAccent","");}
+
+    /** Custom accent: one picked colour becomes the four tones (base, highlight, shade, text) as 12 numbers, like ACCENT_TONES.
+     *  Same steps as CustomAccent in src/Theme.swift and customTones() in the Windows app.js. */
+    static final String CUSTOM_STARTER="#4FB6A8";
+    static int[] parseHex(String h){if(h==null)return null;String d=h.startsWith("#")?h.substring(1):h;if(d.length()!=6)return null;
+        try{int v=Integer.parseInt(d,16);return new int[]{(v>>16)&255,(v>>8)&255,v&255};}catch(NumberFormatException e){return null;}}
+    static int[] mixRGB(int[] a,int[] b,double t){int[] o=new int[3];for(int i=0;i<3;i++)o[i]=(int)Math.round(a[i]+(b[i]-a[i])*t);return o;}
+    static double luminance(int[] c){double[] w={.2126,.7152,.0722};double s=0;for(int i=0;i<3;i++){double v=c[i]/255.0;v=v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);s+=w[i]*v;}return s;}
+    static double contrast(int[] a,int[] b){double x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+    static int[] customTones(String hex,boolean dark){
+        int[] W={255,255,255},K={0,0,0},ink={23,25,29},paper={241,236,228};
+        int[] base=parseHex(hex);if(base==null)base=parseHex(CUSTOM_STARTER);
+        for(int i=0;i<20&&contrast(base,ink)<4.5;i++)base=mixRGB(base,W,.12);   // keep dark glyphs on it readable
+        int[][] t;
+        if(dark)t=new int[][]{base,mixRGB(base,W,.5),mixRGB(base,K,.25),base};
+        else{int[] text=mixRGB(base,K,.35);for(int i=0;i<20&&contrast(text,paper)<4.5;i++)text=mixRGB(text,K,.12);t=new int[][]{mixRGB(base,K,.06),mixRGB(base,W,.4),mixRGB(base,K,.2),text};}
+        int[] out=new int[12];for(int i=0;i<4;i++)System.arraycopy(t[i],0,out,i*3,3);return out;}
     static int fg(int alpha){return Color.argb(alpha,Color.red(FG),Color.green(FG),Color.blue(FG));}
     void applyTheme(){
         String a=getPreferences(0).getString("appearance","system");
@@ -38,7 +68,53 @@ public class MainActivity extends Activity {
         BOOST=DARK?Color.rgb(120,190,255):Color.rgb(36,120,210);
         if(DARK){GOLD=Color.rgb(212,178,122);GOLD_HI=Color.rgb(240,220,176);GOLD_LO=Color.rgb(170,130,70);FG=Color.rgb(246,241,233);BG=Color.rgb(12,14,17);BG_TOP=Color.rgb(24,27,34);BG_END=Color.rgb(5,6,8);SURF=Color.rgb(20,23,28);MUTED=Color.rgb(150,146,139);TILE=Color.rgb(28,32,39);KEY=FG;INK=BG;}
         else{GOLD=Color.rgb(198,162,102);GOLD_HI=Color.rgb(232,208,160);GOLD_LO=Color.rgb(172,134,76);BG_TOP=Color.rgb(250,247,241);BG_END=Color.rgb(232,224,212);FG=Color.rgb(23,25,29);BG=Color.rgb(241,236,228);SURF=Color.rgb(248,245,239);MUTED=Color.rgb(112,107,99);TILE=Color.rgb(228,221,210);KEY=FG;INK=Color.rgb(244,239,231);setTheme(R.style.AppTheme_Light);}
-        WELL=SURF;}
+        WELL=SURF;
+        int[] t="custom".equals(accentName())?customTones(customHex(),DARK):ACCENT_TONES[accentIndex()][DARK?0:1];GOLD=tone(t,0);GOLD_HI=tone(t,1);GOLD_LO=tone(t,2);GOLD_TEXT=tone(t,3);}
+    /** A row of colour dots for the accent; the chosen one has a ring. Choosing rebuilds the screen, like the theme.
+     *  The last dot is your own colour: with none picked yet, or once it is chosen, a tap opens the colour picker; otherwise a tap chooses it. */
+    LinearLayout swatches(){
+        LinearLayout box=row();String current=accentName();String hex=customHex();boolean picked=parseHex(hex)!=null;
+        for(int i=0;i<=ACCENTS.length;i++){final boolean custom=i==ACCENTS.length;final String name=custom?"custom":ACCENTS[i];boolean chosen=name.equals(current);
+            FrameLayout cell=new FrameLayout(this);cell.setClickable(true);cell.setFocusable(true);cell.setSelected(chosen);
+            cell.setContentDescription((custom?(picked?"Custom colour":"Pick a custom colour"):"Accent "+ACCENT_TITLES[i])+(chosen?", selected":""));
+            if(chosen){GradientDrawable ring=new GradientDrawable();ring.setShape(GradientDrawable.OVAL);ring.setStroke(dp(2),FG);cell.setBackground(ring);}
+            View dot=new View(this);GradientDrawable fill;
+            if(custom&&!picked){fill=new GradientDrawable();fill.setGradientType(GradientDrawable.SWEEP_GRADIENT);
+                fill.setColors(new int[]{Color.rgb(235,87,87),Color.rgb(240,200,80),Color.rgb(110,200,120),Color.rgb(80,190,220),Color.rgb(90,120,230),Color.rgb(190,100,220),Color.rgb(235,87,87)});}
+            else{int[] t=custom?customTones(hex,DARK):ACCENT_TONES[i][DARK?0:1];fill=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{tone(t,1),tone(t,0),tone(t,2)});}
+            fill.setShape(GradientDrawable.OVAL);fill.setStroke(1,fg(36));dot.setBackground(fill);
+            cell.addView(dot,new FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER));
+            if(custom&&!picked){TextView plus=text("+",18,Color.WHITE);plus.setTypeface(MEDIUM);plus.setGravity(Gravity.CENTER);plus.setShadowLayer(dp(2),0,dp(1),0x59000000);cell.addView(plus,new FrameLayout.LayoutParams(-1,-1));}
+            cell.setOnClickListener(v->{tapHaptic(v);
+                if(custom&&(!picked||"custom".equals(accentName()))){pickColour(picked?hex:CUSTOM_STARTER);return;}
+                if(name.equals(accentName()))return;
+                getPreferences(0).edit().putString("accent",name).apply();recreate();});
+            FrameLayout slot=new FrameLayout(this);slot.addView(cell,new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.CENTER));
+            box.addView(slot,new LinearLayout.LayoutParams(0,dp(40),1));}
+        return box;}
+    /** Android has no colour picker of its own: hue, saturation and brightness sliders with a live dot. */
+    void pickColour(String start){
+        int[] c=parseHex(start);float[] hsv=new float[3];Color.RGBToHSV(c[0],c[1],c[2],hsv);
+        LinearLayout box=column();box.setPadding(dp(24),dp(16),dp(24),0);
+        View preview=new View(this);GradientDrawable pd=new GradientDrawable();pd.setShape(GradientDrawable.OVAL);pd.setStroke(1,fg(36));preview.setBackground(pd);
+        LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(56),dp(56));pp.gravity=Gravity.CENTER_HORIZONTAL;pp.bottomMargin=dp(8);box.addView(preview,pp);
+        SeekBar hue=colourBar(box,"Hue",359,Math.round(hsv[0])),sat=colourBar(box,"Saturation",100,Math.round(hsv[1]*100)),val=colourBar(box,"Brightness",100,Math.round(hsv[2]*100));
+        final int[] chosen=new int[1];
+        Runnable update=()->{float h=hue.getProgress(),sa=sat.getProgress()/100f,va=val.getProgress()/100f;chosen[0]=Color.HSVToColor(new float[]{h,sa,va});pd.setColor(chosen[0]);
+            int[] rainbow=new int[7];for(int i=0;i<7;i++)rainbow[i]=Color.HSVToColor(new float[]{i*60%360,1,1});
+            track(hue,rainbow);track(sat,new int[]{Color.HSVToColor(new float[]{h,0,va}),Color.HSVToColor(new float[]{h,1,va})});track(val,new int[]{Color.BLACK,Color.HSVToColor(new float[]{h,sa,1})});};
+        SeekBar.OnSeekBarChangeListener live=new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int p,boolean user){update.run();}};
+        hue.setOnSeekBarChangeListener(live);sat.setOnSeekBarChangeListener(live);val.setOnSeekBarChangeListener(live);update.run();
+        new AlertDialog.Builder(this).setTitle("Custom colour").setView(box).setNegativeButton("Cancel",null)
+            .setPositiveButton("Use colour",(d,w)->{int col=chosen[0];getPreferences(0).edit().putString("customAccent",String.format(Locale.ROOT,"#%02X%02X%02X",Color.red(col),Color.green(col),Color.blue(col))).putString("accent","custom").apply();recreate();})
+            .show();}
+    SeekBar colourBar(LinearLayout box,String label,int max,int value){
+        TextView t=text(label,13,MUTED);t.setPadding(0,dp(8),0,0);box.addView(t);
+        SeekBar b=new SeekBar(this);b.setContentDescription(label);b.setMax(max);b.setProgress(value);b.setProgressDrawable(new ColorDrawable(Color.TRANSPARENT));b.setThumbTintList(ColorStateList.valueOf(FG));
+        box.addView(b,new LinearLayout.LayoutParams(-1,dp(36)));return b;}
+    /** The slider's track: a rounded gradient strip drawn as its background, inset to the thumb's travel. */
+    void track(SeekBar b,int[] colours){GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,colours);g.setCornerRadius(dp(4));g.setStroke(1,fg(36));
+        b.setBackground(new InsetDrawable(g,b.getPaddingLeft(),dp(13),b.getPaddingRight(),dp(13)));}
     final Handler main=new Handler(Looper.getMainLooper());
     final ExecutorService sender=Executors.newSingleThreadExecutor();
     final LinkedHashMap<String,Device> devices=new LinkedHashMap<>();
@@ -96,12 +172,17 @@ public class MainActivity extends Activity {
 
     // ---- Small building blocks -------------------------------------------------------------------------------
     int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    static final Typeface MEDIUM=Typeface.create("sans-serif-medium",Typeface.NORMAL), THIN=Typeface.create("sans-serif-light",Typeface.NORMAL), HAIR=Typeface.create("sans-serif-thin",Typeface.NORMAL);
+    /** Text weights: hairline 200 (big numbers), thin 400 (titles), body 500, medium 600, bold 800.
+     *  Android 9+ takes exact weights; older phones use the nearest Roboto style. */
+    static Typeface weight(int w,Typeface older){return Build.VERSION.SDK_INT>=28?Typeface.create(Typeface.DEFAULT,w,false):older;}
+    static final Typeface HAIR=weight(200,Typeface.create("sans-serif-light",Typeface.NORMAL)), THIN=weight(400,Typeface.DEFAULT),
+        BODY=weight(500,Typeface.create("sans-serif-medium",Typeface.NORMAL)), MEDIUM=weight(600,Typeface.create("sans-serif-medium",Typeface.NORMAL)),
+        BOLD=weight(800,Typeface.DEFAULT_BOLD);
     /** The ground: a slow fall from a lit top to a deep foot, so the screen has depth instead of one flat colour. */
     Drawable ground(){return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{BG_TOP,BG,BG_END});}
     /** A solid round key (ivory on obsidian, ink on ivory) with a faint sheen, standing a little off the ground. */
     Drawable keyFace(){GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{DARK?Color.WHITE:Color.rgb(52,55,62),KEY});g.setShape(GradientDrawable.OVAL);return pressable(g,28);}
-    TextView text(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
+    TextView text(String value,int size,int color){TextView t=new TextView(this);t.setTypeface(BODY);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
     GradientDrawable round(int color,float radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     /** A rounded background that ripples when pressed. */
     Drawable pressable(Drawable content,float radius){return new RippleDrawable(ColorStateList.valueOf(fg(44)),content,round(Color.WHITE,radius));}
@@ -474,7 +555,7 @@ public class MainActivity extends Activity {
     void connect(){
         LinearLayout panel=column();
         TextView help=text("Fans on this Wi-Fi appear by themselves. If yours hasn’t, enter the IP address your router shows for it.",14,MUTED);help.setPadding(dp(4),0,dp(4),dp(14));help.setLineSpacing(dp(2),1);panel.addView(help);
-        EditText ip=new EditText(this);ip.setHint("192.168.1.20");ip.setContentDescription("Fan IP address");ip.setSingleLine();ip.setTextSize(17);ip.setTextColor(FG);ip.setHintTextColor(fg(90));
+        EditText ip=new EditText(this);ip.setHint("192.168.1.20");ip.setContentDescription("Fan IP address");ip.setSingleLine();ip.setTypeface(BODY);ip.setTextSize(17);ip.setTextColor(FG);ip.setHintTextColor(fg(90));
         ip.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);ip.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789."));
         ip.setBackground(new Mould(16,0,true,0));ip.setPadding(dp(16),0,dp(16),0);ip.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         ip.setText(getPreferences(0).getString("ip",""));ip.setSelection(ip.getText().length());panel.addView(ip,new LinearLayout.LayoutParams(-1,dp(54)));
@@ -545,7 +626,8 @@ public class MainActivity extends Activity {
 
         LinearLayout look=group(panel,"Appearance",28);
         LinearLayout themeBlock=column();themeBlock.setPadding(dp(16),dp(16),dp(16),dp(16));themeBlock.addView(text("Theme",16,FG));addSpace(themeBlock,10);
-        themeBlock.addView(segmented(THEME_TITLES,"Theme",Math.max(0,Arrays.asList(THEMES).indexOf(getPreferences(0).getString("appearance","system"))),i->{tapHaptic(frame);getPreferences(0).edit().putString("appearance",THEMES[i]).apply();recreate();}));row(look,themeBlock,16);
+        themeBlock.addView(segmented(THEME_TITLES,"Theme",Math.max(0,Arrays.asList(THEMES).indexOf(getPreferences(0).getString("appearance","system"))),i->{tapHaptic(frame);getPreferences(0).edit().putString("appearance",THEMES[i]).apply();recreate();}));
+        addSpace(themeBlock,16);themeBlock.addView(text("Accent",16,FG));addSpace(themeBlock,10);themeBlock.addView(swatches());row(look,themeBlock,16);
         LinearLayout hapticBlock=column();hapticBlock.setPadding(dp(16),dp(16),dp(16),dp(16));hapticBlock.addView(text("Haptic feedback",16,FG));addSpace(hapticBlock,10);
         hapticBlock.addView(segmented(HAPTIC_LEVELS,"Haptic feedback",hapticLevel(),level->{getPreferences(0).edit().putInt("hapticLevel",level).apply();tapHaptic(frame,level);}));row(look,hapticBlock,16);
         LinearLayout paceBlock=column();paceBlock.setPadding(dp(16),dp(16),dp(16),dp(8));paceBlock.addView(text("Fan animation speed",16,FG));
@@ -787,7 +869,7 @@ public class MainActivity extends Activity {
         TrackLabels(Track track,String[] names){super(MainActivity.this);this.track=track;this.names=names;setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
         @Override public boolean onTouchEvent(MotionEvent e){if(e.getActionMasked()==MotionEvent.ACTION_UP&&track.isEnabled()&&onPick!=null){int s=track.stopAt(e.getX());tapHaptic(this);onPick.accept(s);}return true;}
         @Override protected void onDraw(Canvas c){float sp=getResources().getDisplayMetrics().scaledDensity;p.setTextAlign(Paint.Align.CENTER);p.setTextSize(12*sp);
-            for(int i=1;i<=names.length;i++){boolean here=i==current;p.setTypeface(here?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);p.setColor(here?FG:MUTED);
+            for(int i=1;i<=names.length;i++){boolean here=i==current;p.setTypeface(here?BOLD:BODY);p.setColor(here?FG:MUTED);
                 c.drawText(names[i-1],track.x(i),getHeight()/2f-(p.ascent()+p.descent())/2,p);}}
     }
 
@@ -984,7 +1066,7 @@ public class MainActivity extends Activity {
             String say=dragLevel>0||waiting?(target==6?"Boost":""+target):glyph;boolean word=say.length()>1;
             p.setTextAlign(Paint.Align.CENTER);p.setTypeface(HAIR);p.setTextSize((word?Math.min(46,r*.36f/sp):Math.min(104,r*.8f/sp))*sp);p.setColor(unconfirmed?fg(150):FG);
             float ny=cy-dp(8);canvas.drawText(say,cx,ny-(p.ascent()+p.descent())/2,p);
-            if(!say.isEmpty()&&!say.equals("—")){p.setTypeface(Typeface.DEFAULT);p.setTextSize(12*sp);p.setLetterSpacing(.18f);p.setColor(blue?BOOST:MUTED);canvas.drawText(blue?"Full power":say.equals("Off")?"Fan":"Speed",cx,ny+dp(word?46:72),p);p.setLetterSpacing(0);}
+            if(!say.isEmpty()&&!say.equals("—")){p.setTypeface(BODY);p.setTextSize(12*sp);p.setLetterSpacing(.18f);p.setColor(blue?BOOST:MUTED);canvas.drawText(blue?"Full power":say.equals("Off")?"Fan":"Speed",cx,ny+dp(word?46:72),p);p.setLetterSpacing(0);}
             if(animate&&(running||moving||blue||Math.abs(velocity)>.05))postInvalidateOnAnimation();
         }
     }

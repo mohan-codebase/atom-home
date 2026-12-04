@@ -27,7 +27,12 @@ private let accentTones: [Accent: (dark: [Color], light: [Color])] = [
 struct Palette {
     let dark: Bool
     var accent: Accent = .gold
-    private var tones: [Color] { let t = accentTones[accent] ?? accentTones[.gold]!; return dark ? t.dark : t.light }
+    /// The picked colour when `accent` is `.custom`.
+    var custom = ""
+    private var tones: [Color] {
+        if accent == .custom { return CustomAccent.tones(custom, dark: dark).map { rgb($0.r, $0.g, $0.b) } }
+        let t = accentTones[accent] ?? accentTones[.gold]!; return dark ? t.dark : t.light
+    }
     var fg: Color { dark ? rgb(246, 241, 233) : rgb(23, 25, 29) }
     /// Drawn on a solid `fg` control.
     var onFg: Color { dark ? rgb(12, 14, 17) : rgb(244, 239, 231) }
@@ -62,10 +67,11 @@ struct Themed<Content: View>: View {
     @Environment(\.colorScheme) private var system
     @AppStorage(Appearance.key) private var raw = Appearance.system.rawValue
     @AppStorage(Accent.key) private var accentRaw = Accent.gold.rawValue
+    @AppStorage(Accent.customKey) private var customHex = ""
     @ViewBuilder var content: (Palette) -> Content
     var body: some View {
         let appearance = Appearance(rawValue: raw) ?? .system
-        content(Palette(dark: (appearance.scheme ?? system) == .dark, accent: Accent(rawValue: accentRaw) ?? .gold))
+        content(Palette(dark: (appearance.scheme ?? system) == .dark, accent: Accent(rawValue: accentRaw) ?? .gold, custom: customHex))
             .preferredColorScheme(appearance.scheme)
     }
 }
@@ -100,12 +106,12 @@ struct PillButton: View {
     var body: some View {
         Button { Haptics.tap(); action() } label: {
             HStack(spacing: value == nil ? 12 : 8) {
-                Image(systemName: icon).font(.system(size: 18, weight: .regular))
+                Image(systemName: icon).font(.system(size: 18, weight: .medium))
                     .frame(width: 50, height: 50)
                     .overlay(Circle().strokeBorder(ink.opacity(0.28), lineWidth: 1))
-                Text(title).font(.system(size: 17)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.system(size: 17, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
-                if let value { Text(value).font(.system(size: 15)).lineLimit(1).fixedSize() }
+                if let value { Text(value).font(.system(size: 15, weight: .medium)).lineLimit(1).fixedSize() }
             }
             .foregroundStyle(ink)
             .padding(.leading, 9).padding(.trailing, value == nil ? 22 : 16)
@@ -136,7 +142,7 @@ struct PowerButton: View {
     let action: () -> Void
     var body: some View {
         Button { Haptics.tap(); action() } label: {
-            Image(systemName: "power").font(.system(size: 28, weight: .regular))
+            Image(systemName: "power").font(.system(size: 28, weight: .medium))
                 .foregroundStyle(on ? (boost && !p.dark ? Color.white : p.onGold) : p.fg)
                 .frame(width: 76, height: 76)
                 .background(Circle().fill(on ? (boost ? AnyShapeStyle(p.boost) : AnyShapeStyle(p.gold)) : AnyShapeStyle(p.dark ? Color.white.opacity(0.07) : Color.black.opacity(0.06))))
@@ -172,9 +178,9 @@ struct KeyValue: View {
     let value: String
     var body: some View {
         HStack(spacing: 12) {
-            Text(key).font(.system(size: 15)).foregroundStyle(p.fg)
+            Text(key).font(.system(size: 15, weight: .medium)).foregroundStyle(p.fg)
             Spacer(minLength: 8)
-            Text(value).font(.system(size: 15)).foregroundStyle(p.muted).lineLimit(1).truncationMode(.middle)
+            Text(value).font(.system(size: 15, weight: .medium)).foregroundStyle(p.muted).lineLimit(1).truncationMode(.middle)
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
@@ -189,7 +195,7 @@ struct Segmented: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
-                Text(title).font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     .foregroundStyle(index == selection ? p.onFg : p.fg)
                     .frame(maxWidth: .infinity, minHeight: 38)
                     .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(index == selection ? p.fg : .clear))
@@ -411,10 +417,10 @@ struct SpeedPanel: View {
                     HStack(spacing: 16) {
                         FanMark(p: p, running: running || drag != nil, speed: max(target, 1), size: 76, boost: accent == p.boost)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Fan speed").font(.system(size: 13)).tracking(0.5).foregroundStyle(p.muted)
-                            Text(name(target)).font(.system(size: 30, weight: .light)).foregroundStyle(p.fg)
+                            Text("Fan speed").font(.system(size: 13, weight: .medium)).tracking(0.5).foregroundStyle(p.muted)
+                            Text(name(target)).font(.system(size: 30, weight: .regular)).foregroundStyle(p.fg)
                                 .contentTransition(.numericText()).animation(.easeInOut(duration: 0.15), value: target)
-                            Text(hint(target)).font(.system(size: 13)).foregroundStyle(p.muted).lineLimit(2)
+                            Text(hint(target)).font(.system(size: 13, weight: .medium)).foregroundStyle(p.muted).lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
@@ -457,7 +463,7 @@ struct SpeedPanel: View {
                     ZStack {
                         ForEach(1...6, id: \.self) { stop in
                             Text(stop == 6 ? "Boost" : "\(stop)")
-                                .font(.system(size: 12, weight: stop == target ? .semibold : .regular))
+                                .font(.system(size: 12, weight: stop == target ? .bold : .medium))
                                 .foregroundStyle(stop == target ? p.fg : p.muted)
                                 .fixedSize()
                                 .position(x: SpeedTrack.x(of: stop, width: width), y: 9)
@@ -471,7 +477,7 @@ struct SpeedPanel: View {
                     .padding(.top, 14)
                     .accessibilityHidden(true)
                     Button { Haptics.tap(); close() } label: {
-                        Text("Done").font(.system(size: 16, weight: .medium)).foregroundStyle(p.onFg)
+                        Text("Done").font(.system(size: 16, weight: .semibold)).foregroundStyle(p.onFg)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Capsule().fill(p.fg))
                     }
@@ -565,7 +571,7 @@ struct SpeedDial: View {
                 // In the gap at the foot of the arc: opens the straight speed slider.
                 if showsSliderButton {
                 Button { Haptics.tap(); onOpenSlider() } label: {
-                    Image(systemName: "chevron.up").font(.system(size: 22, weight: .semibold)).foregroundStyle(p.fg)
+                    Image(systemName: "chevron.up").font(.system(size: 22, weight: .bold)).foregroundStyle(p.fg)
                         .frame(width: 56, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(Press())
@@ -584,13 +590,13 @@ struct SpeedDial: View {
                     .opacity(target >= 1 ? 1 : 0)
                     .animation(follow, value: target)
                 VStack(spacing: 4) {
-                    Text(numeral(target)).font(.system(size: numeral(target).count > 1 ? min(50, r * 0.36) : min(112, r * 0.8), weight: .ultraLight))
+                    Text(numeral(target)).font(.system(size: numeral(target).count > 1 ? min(50, r * 0.36) : min(112, r * 0.8), weight: .thin))
                         .foregroundStyle(unconfirmed ? p.fg.opacity(0.6) : p.fg)   // dimmed until the fan confirms it
                         .lineLimit(1).minimumScaleFactor(0.5)
                         .contentTransition(.numericText())
                         .animation(drag == nil ? .easeInOut(duration: 0.2) : nil, value: numeral(target))
                     if let caption = caption(target) {
-                        Text(boost ? "Full power" : caption).font(.system(size: 12)).tracking(2.4).foregroundStyle(boost ? p.boost.opacity(0.9) : p.muted)
+                        Text(boost ? "Full power" : caption).font(.system(size: 12, weight: .medium)).tracking(2.4).foregroundStyle(boost ? p.boost.opacity(0.9) : p.muted)
                     }
                 }
                 .offset(y: -6)
@@ -664,8 +670,8 @@ struct ConnectingView: View {
             p.ground
             FanMark(p: p, running: true, speed: 2, light: false, size: 96)
             VStack(spacing: 8) {
-                Text("Connecting…").font(.system(size: 22, weight: .light)).foregroundStyle(p.fg)
-                Text(name.map { "to \($0)" } ?? "Looking for your fan on this Wi-Fi").font(.system(size: 13)).tracking(0.5).foregroundStyle(p.muted)
+                Text("Connecting…").font(.system(size: 22, weight: .regular)).foregroundStyle(p.fg)
+                Text(name.map { "to \($0)" } ?? "Looking for your fan on this Wi-Fi").font(.system(size: 13, weight: .medium)).tracking(0.5).foregroundStyle(p.muted)
             }
             .offset(y: 110)
         }
@@ -701,26 +707,26 @@ struct ProblemPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(name ?? "Atom Control").font(.system(size: 17)).foregroundStyle(p.muted).padding(.top, 24)
+            Text(name ?? "Atom Control").font(.system(size: 17, weight: .medium)).foregroundStyle(p.muted).padding(.top, 24)
             Spacer(minLength: 16)
             ZStack {
                 Circle().fill(p.fg.opacity(0.05)).frame(width: 132, height: 132)
                 Circle().strokeBorder(p.hairline, lineWidth: 1).frame(width: 132, height: 132)
                 switch kind {
                 case .searching: FanMark(p: p, running: true, speed: 1, size: 72)
-                case .offline: Image(systemName: "wifi.slash").font(.system(size: 44, weight: .light)).foregroundStyle(p.muted)
-                case .unsupported: Image(systemName: "exclamationmark.triangle").font(.system(size: 44, weight: .light)).foregroundStyle(p.gold)
+                case .offline: Image(systemName: "wifi.slash").font(.system(size: 44, weight: .regular)).foregroundStyle(p.muted)
+                case .unsupported: Image(systemName: "exclamationmark.triangle").font(.system(size: 44, weight: .regular)).foregroundStyle(p.gold)
                 }
             }
-            Text(title).font(.system(size: 30, weight: .light)).foregroundStyle(p.fg).multilineTextAlignment(.center).padding(.top, 28)
-            Text(message).font(.system(size: 15)).foregroundStyle(p.muted).multilineTextAlignment(.center).lineSpacing(3)
+            Text(title).font(.system(size: 30, weight: .regular)).foregroundStyle(p.fg).multilineTextAlignment(.center).padding(.top, 28)
+            Text(message).font(.system(size: 15, weight: .medium)).foregroundStyle(p.muted).multilineTextAlignment(.center).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 10).padding(.horizontal, 12)
             if !tips.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(tips, id: \.1) { icon, tip in
                         HStack(spacing: 14) {
-                            Image(systemName: icon).font(.system(size: 15)).foregroundStyle(p.gold).frame(width: 22)
-                            Text(tip).font(.system(size: 15)).foregroundStyle(p.fg)
+                            Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(p.gold).frame(width: 22)
+                            Text(tip).font(.system(size: 15, weight: .medium)).foregroundStyle(p.fg)
                         }
                     }
                 }
@@ -735,7 +741,7 @@ struct ProblemPage: View {
                 Button { Haptics.tap(); primary.1() } label: {
                     HStack(spacing: 10) {
                         if busy { ProgressView().tint(p.onFg) }
-                        Text(primary.0).font(.system(size: 16, weight: .medium))
+                        Text(primary.0).font(.system(size: 16, weight: .semibold))
                     }
                     .foregroundStyle(p.onFg).frame(maxWidth: .infinity, minHeight: 54)
                     .background(Capsule().fill(p.fg))
@@ -744,7 +750,7 @@ struct ProblemPage: View {
             }
             if let secondary {
                 Button { Haptics.tap(); secondary.1() } label: {
-                    Text(secondary.0).font(.system(size: 16, weight: .medium)).foregroundStyle(p.fg)
+                    Text(secondary.0).font(.system(size: 16, weight: .semibold)).foregroundStyle(p.fg)
                         .frame(maxWidth: .infinity, minHeight: 54)
                         .background(Capsule().fill(p.well))
                         .overlay(Capsule().strokeBorder(p.hairline, lineWidth: 1))
@@ -752,7 +758,7 @@ struct ProblemPage: View {
                 .buttonStyle(Press()).padding(.top, 10)
             }
             Button { Haptics.tap(); openSettings() } label: {
-                Text("Settings").font(.system(size: 15)).tracking(1.2).foregroundStyle(p.fg)
+                Text("Settings").font(.system(size: 15, weight: .medium)).tracking(1.2).foregroundStyle(p.fg)
                     .padding(.horizontal, 28).frame(minHeight: 48).contentShape(Rectangle())
             }
             .buttonStyle(Press()).padding(.top, 12)
@@ -898,7 +904,7 @@ struct MobileView: View {
                             state: known.map { $0.power ? "On" : "Off" } ?? "Unknown") { store.send(.power(store.nextPower())) }
                     .opacity(confirmed ? 1 : 0.6)
                 Button { Haptics.tap(); settings = true } label: {
-                    Text("Settings").font(.system(size: 15)).tracking(1.2).foregroundStyle(p.fg)
+                    Text("Settings").font(.system(size: 15, weight: .medium)).tracking(1.2).foregroundStyle(p.fg)
                         .padding(.horizontal, 28).frame(minHeight: 48).contentShape(Rectangle())
                 }
                 .buttonStyle(Press())
@@ -915,7 +921,7 @@ struct MobileView: View {
             if fan == nil { connecting = true } else { showDevices = true }
         } label: {
             VStack(spacing: 6) {
-                Text(title).font(.system(size: 38, weight: .thin)).foregroundStyle(p.fg)
+                Text(title).font(.system(size: 38, weight: .light)).foregroundStyle(p.fg)
                     .lineLimit(1).minimumScaleFactor(0.6)
             }
             .frame(maxWidth: .infinity).frame(minHeight: 70)
@@ -939,7 +945,7 @@ struct MobileView: View {
         } label: {
             HStack(spacing: 8) {
                 Circle().fill(dotColor(p)).frame(width: 8, height: 8)
-                Text(starting && !live ? "Connecting…" : store.connectionSummary).font(.system(size: 13)).tracking(0.5).foregroundStyle(p.muted).lineLimit(1)
+                Text(starting && !live ? "Connecting…" : store.connectionSummary).font(.system(size: 13, weight: .medium)).tracking(0.5).foregroundStyle(p.muted).lineLimit(1)
             }
             .frame(minHeight: 32).padding(.horizontal, 12).contentShape(Rectangle())
         }
@@ -960,10 +966,10 @@ struct MobileView: View {
                 Text(line)
             }
             if let message {
-                Text(message).foregroundStyle(p.goldText).fontWeight(.medium)
+                Text(message).foregroundStyle(p.goldText).fontWeight(.semibold)
             }
         }
-        .font(.system(size: 12)).tracking(0.5).foregroundStyle(p.muted)
+        .font(.system(size: 12, weight: .medium)).tracking(0.5).foregroundStyle(p.muted)
         .multilineTextAlignment(.center).lineLimit(4)
         .frame(maxWidth: .infinity).padding(.horizontal, 8)
         .animation(.easeInOut(duration: 0.2), value: store.statusLine)
@@ -1097,7 +1103,7 @@ private struct DevicesSheet: View {
         Themed { p in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.system(size: 24, weight: .light)).foregroundStyle(p.fg).padding(.horizontal, 4).padding(.bottom, 12)
+                    Text(title).font(.system(size: 24, weight: .regular)).foregroundStyle(p.fg).padding(.horizontal, 4).padding(.bottom, 12)
                     if let fan = store.selected { fanCards(p, fan) }
                     VStack(spacing: 10) {
                         sheetButton(p, "Sync with other devices") { finish(.sync) }
@@ -1115,7 +1121,7 @@ private struct DevicesSheet: View {
 
     private func sheetButton(_ p: Palette, _ label: String, action: @escaping () -> Void) -> some View {
         Button { Haptics.tap(); action() } label: {
-            Text(label).font(.system(size: 15, weight: .medium)).foregroundStyle(p.fg)
+            Text(label).font(.system(size: 15, weight: .semibold)).foregroundStyle(p.fg)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Capsule().fill(p.well))
                 .overlay(Capsule().strokeBorder(p.hairline, lineWidth: 1))
@@ -1168,10 +1174,10 @@ private struct DevicesSheet: View {
         return fan.relayed ? "Through another device" : "Connected"
     }
     private func heading(_ p: Palette, _ text: String) -> some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(p.muted).padding(.top, 24).padding(.bottom, 8).padding(.leading, 4)
+        Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(p.muted).padding(.top, 24).padding(.bottom, 8).padding(.leading, 4)
     }
     private func note(_ p: Palette, _ text: String) -> some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(p.muted).lineSpacing(2).padding(.horizontal, 4).padding(.top, 8)
+        Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(p.muted).lineSpacing(2).padding(.horizontal, 4).padding(.top, 8)
     }
 }
 
@@ -1191,27 +1197,27 @@ private struct ConnectSheet: View {
     var body: some View {
         Themed { p in
             VStack(alignment: .leading, spacing: 0) {
-                Text("Connect by IP address").font(.system(size: 24, weight: .light)).foregroundStyle(p.fg).padding(.horizontal, 4)
+                Text("Connect by IP address").font(.system(size: 24, weight: .regular)).foregroundStyle(p.fg).padding(.horizontal, 4)
                 Text("Fans on this Wi-Fi appear by themselves. If yours hasn’t, enter the IP address your router shows for it.")
-                    .font(.system(size: 14)).foregroundStyle(p.muted).lineSpacing(2).padding(.horizontal, 4).padding(.top, 8).padding(.bottom, 16)
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(p.muted).lineSpacing(2).padding(.horizontal, 4).padding(.top, 8).padding(.bottom, 16)
                 TextField("192.168.1.20", text: $manualIP)
                     .decimalPad().autocorrectionDisabled().focused($focused)
-                    .font(.system(size: 17)).foregroundStyle(p.fg)
+                    .font(.system(size: 17, weight: .medium)).foregroundStyle(p.fg)
                     .padding(.horizontal, 16).frame(height: 54)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(p.well))
                     .accessibilityLabel("Fan IP address")
                 if let note = store.notice {
-                    Text(note).font(.system(size: 13)).foregroundStyle(p.goldText).padding(.horizontal, 4).padding(.top, 8)
+                    Text(note).font(.system(size: 13, weight: .medium)).foregroundStyle(p.goldText).padding(.horizontal, 4).padding(.top, 8)
                 }
                 HStack(spacing: 10) {
                     Button { Haptics.tap(); focused = false; done() } label: {
-                        Text("Cancel").font(.system(size: 15, weight: .medium)).foregroundStyle(p.fg)
+                        Text("Cancel").font(.system(size: 15, weight: .semibold)).foregroundStyle(p.fg)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Capsule().fill(p.well))
                             .overlay(Capsule().strokeBorder(p.hairline, lineWidth: 1))
                     }.buttonStyle(Press())
                     Button { Haptics.tap(); connect() } label: {
-                        Text("Connect").font(.system(size: 15, weight: .medium)).foregroundStyle(p.onFg)
+                        Text("Connect").font(.system(size: 15, weight: .semibold)).foregroundStyle(p.onFg)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Capsule().fill(p.fg))
                     }.buttonStyle(Press())
@@ -1262,16 +1268,16 @@ struct TimerPanel: View {
                 VStack(spacing: 0) {
                     Capsule().fill(p.fg.opacity(0.25)).frame(width: 36, height: 5).padding(.top, 10)
                     HStack(spacing: 16) {
-                        Image(systemName: target == 0 ? "timer" : "moon.zzz").font(.system(size: 30, weight: .light))
+                        Image(systemName: target == 0 ? "timer" : "moon.zzz").font(.system(size: 30, weight: .regular))
                             .foregroundStyle(target == 0 ? p.muted : p.gold)
                             .frame(width: 76, height: 76)
                             .background(Circle().fill(p.fg.opacity(0.06)))
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Timer").font(.system(size: 13)).tracking(0.5).foregroundStyle(p.muted)
-                            Text(target == 0 ? "No timer" : names[target]).font(.system(size: 30, weight: .light)).foregroundStyle(p.fg)
+                            Text("Timer").font(.system(size: 13, weight: .medium)).tracking(0.5).foregroundStyle(p.muted)
+                            Text(target == 0 ? "No timer" : names[target]).font(.system(size: 30, weight: .regular)).foregroundStyle(p.fg)
                                 .contentTransition(.numericText()).animation(.easeInOut(duration: 0.15), value: target)
                             Text(target == 0 ? "The fan stays on until you turn it off." : "The fan turns itself off after \(names[target]).")
-                                .font(.system(size: 13)).foregroundStyle(p.muted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                                .font(.system(size: 13, weight: .medium)).foregroundStyle(p.muted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                     }
@@ -1311,7 +1317,7 @@ struct TimerPanel: View {
                     ZStack {
                         ForEach(0..<5, id: \.self) { index in
                             Text(short[index])
-                                .font(.system(size: 12, weight: index == target ? .semibold : .regular))
+                                .font(.system(size: 12, weight: index == target ? .bold : .medium))
                                 .foregroundStyle(index == target ? p.fg : p.muted)
                                 .fixedSize()
                                 .position(x: SpeedTrack.x(of: index + 1, width: width, count: 5), y: 9)
@@ -1326,11 +1332,11 @@ struct TimerPanel: View {
                     .accessibilityHidden(true)
                     Text(target == selected && left != nil ? "\(Self.left(left ?? 0)). This is the fan’s own timer, wherever it was set."
                          : "This shows the fan’s own timer, wherever it was set.")
-                        .font(.system(size: 12)).foregroundStyle(p.muted).multilineTextAlignment(.center)
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(p.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 24)
                     Button { Haptics.tap(); close() } label: {
-                        Text("Done").font(.system(size: 16, weight: .medium)).foregroundStyle(p.onFg)
+                        Text("Done").font(.system(size: 16, weight: .semibold)).foregroundStyle(p.onFg)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Capsule().fill(p.fg))
                     }
@@ -1361,13 +1367,13 @@ struct SettingsGroup<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 13)).foregroundStyle(p.muted).padding(.horizontal, 20)
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(p.muted).padding(.horizontal, 20)
             VStack(spacing: 0) { content }
                 .frame(maxWidth: .infinity)
                 .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(p.card))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(p.hairline, lineWidth: 1))
             if let footer {
-                Text(footer).font(.system(size: 12)).foregroundStyle(p.muted).lineSpacing(2).padding(.horizontal, 20)
+                Text(footer).font(.system(size: 12, weight: .medium)).foregroundStyle(p.muted).lineSpacing(2).padding(.horizontal, 20)
             }
         }
     }
@@ -1392,11 +1398,11 @@ struct ToggleRow: View {
     var body: some View {
         HStack(spacing: 14) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(isOn ? p.goldText : p.muted).frame(width: 26)
+                Image(systemName: icon).font(.system(size: 18, weight: .medium)).foregroundStyle(isOn ? p.goldText : p.muted).frame(width: 26)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16)).foregroundStyle(p.fg).lineLimit(1).minimumScaleFactor(0.85)
-                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(p.muted).lineLimit(2) }
+                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(p.fg).lineLimit(1).minimumScaleFactor(0.85)
+                if let detail { Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(p.muted).lineLimit(2) }
             }
             Spacer(minLength: 8)
             Toggle("", isOn: $isOn).labelsHidden().toggleStyle(.switch).tint(p.gold).disabled(!enabled)
@@ -1418,11 +1424,11 @@ struct NavRow: View {
     var body: some View {
         Button { Haptics.tap(); action() } label: {
             HStack(spacing: 14) {
-                if let icon { Image(systemName: icon).font(.system(size: 18)).foregroundStyle(p.muted).frame(width: 26) }
-                Text(title).font(.system(size: 16)).foregroundStyle(p.fg)
+                if let icon { Image(systemName: icon).font(.system(size: 18, weight: .medium)).foregroundStyle(p.muted).frame(width: 26) }
+                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(p.fg)
                 Spacer(minLength: 8)
-                if let value { Text(value).font(.system(size: 15)).foregroundStyle(p.muted) }
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(p.muted)
+                if let value { Text(value).font(.system(size: 15, weight: .medium)).foregroundStyle(p.muted) }
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(p.muted)
             }
             .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
         }
@@ -1437,6 +1443,7 @@ private struct SettingsPage: View {
     @AppStorage(Haptics.key) private var hapticLevel = Haptics.level.rawValue
     @AppStorage(Appearance.key) private var appearanceRaw = Appearance.system.rawValue
     @AppStorage(Accent.key) private var accentRaw = Accent.gold.rawValue
+    @AppStorage(Accent.customKey) private var customHex = ""
     @AppStorage("shareDeviceName") private var shareName = true
     @AppStorage("lightBrightness") private var brightness = 100.0
     @State private var timerOpen = false
@@ -1512,13 +1519,13 @@ private struct SettingsPage: View {
     private func topBar(_ p: Palette) -> some View {
         HStack(spacing: 16) {
             Button { Haptics.tap(); close() } label: {
-                Image(systemName: "arrow.left").font(.system(size: 18)).foregroundStyle(p.fg)
+                Image(systemName: "arrow.left").font(.system(size: 18, weight: .medium)).foregroundStyle(p.fg)
                     .frame(width: 52, height: 52)
                     .background(Circle().fill(p.well))
                     .overlay(Circle().strokeBorder(p.hairline, lineWidth: 1))
             }
             .buttonStyle(Press()).accessibilityLabel("Back")
-            Text("Settings").font(.system(size: 26, weight: .light)).foregroundStyle(p.fg)
+            Text("Settings").font(.system(size: 26, weight: .regular)).foregroundStyle(p.fg)
             Spacer()
         }
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 4)
@@ -1530,13 +1537,13 @@ private struct SettingsPage: View {
             RowDivider(p: p)
             VStack(spacing: 6) {
                 HStack(spacing: 14) {
-                    Image(systemName: "sun.max").font(.system(size: 18)).foregroundStyle(p.muted).frame(width: 26)
+                    Image(systemName: "sun.max").font(.system(size: 18, weight: .medium)).foregroundStyle(p.muted).frame(width: 26)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Brightness").font(.system(size: 16)).foregroundStyle(p.fg)
-                        if !lightOn { Text("Used when the light is on").font(.system(size: 12)).foregroundStyle(p.muted) }
+                        Text("Brightness").font(.system(size: 16, weight: .medium)).foregroundStyle(p.fg)
+                        if !lightOn { Text("Used when the light is on").font(.system(size: 12, weight: .medium)).foregroundStyle(p.muted) }
                     }
                     Spacer()
-                    Text("\(Int(brightness))%").font(.system(size: 15).monospacedDigit()).foregroundStyle(p.muted)
+                    Text("\(Int(brightness))%").font(.system(size: 15, weight: .medium).monospacedDigit()).foregroundStyle(p.muted)
                 }
                 Slider(value: $brightness, in: 10...100, step: 10) { editing in
                     if !editing { store.send(.brightness(chosenBrightness)) }
@@ -1552,19 +1559,45 @@ private struct SettingsPage: View {
         }
     }
 
+    /// The sixth dot: your own colour. With none picked yet, or once it is chosen, a tap opens the colour picker;
+    /// otherwise a tap chooses the colour picked before.
+    @ViewBuilder private func customSwatch(_ p: Palette) -> some View {
+        let picked = CustomAccent.parse(customHex) != nil
+        let chosen = accentRaw == Accent.custom.rawValue
+        let dot = Circle()
+            .fill(picked ? AnyShapeStyle(Palette(dark: p.dark, accent: .custom, custom: customHex).goldFill)
+                         : AnyShapeStyle(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center)))
+            .frame(width: 30, height: 30)
+            .overlay { if !picked { Image(systemName: "plus").font(.system(size: 12, weight: .heavy)).foregroundStyle(.white) } }
+            .padding(4)
+            .overlay(Circle().strokeBorder(chosen ? p.fg : .clear, lineWidth: 2))
+            .contentShape(Circle())
+        let pick: (String) -> Void = { hex in customHex = hex; accentRaw = Accent.custom.rawValue }
+        Group {
+            if picked && !chosen {
+                Button { Haptics.tap(); accentRaw = Accent.custom.rawValue } label: { dot }.buttonStyle(.plain)
+            } else {
+                Button { Haptics.tap(); AccentColorPanel.shared.open(hex: picked ? customHex : CustomAccent.starter, onPick: pick) } label: { dot }
+                    .buttonStyle(.plain)
+            }
+        }
+        .accessibilityLabel(picked ? "Custom colour" : "Pick a custom colour")
+        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+    }
+
     private func appearanceGroup(_ p: Palette) -> some View {
         SettingsGroup(p: p, title: "Appearance") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Theme").font(.system(size: 16)).foregroundStyle(p.fg)
+                Text("Theme").font(.system(size: 16, weight: .medium)).foregroundStyle(p.fg)
                 Segmented(p: p, titles: Appearance.allCases.map(\.title), selection: Binding(
                     get: { Appearance.allCases.firstIndex { $0.rawValue == appearanceRaw } ?? 0 },
                     set: { appearanceRaw = Appearance.allCases[$0].rawValue }))
             }.padding(16)
             RowDivider(p: p, inset: 16)
             VStack(alignment: .leading, spacing: 10) {
-                Text("Accent").font(.system(size: 16)).foregroundStyle(p.fg)
+                Text("Accent").font(.system(size: 16, weight: .medium)).foregroundStyle(p.fg)
                 HStack(spacing: 0) {
-                    ForEach(Accent.allCases) { accent in
+                    ForEach(Accent.presets) { accent in
                         let chosen = accentRaw == accent.rawValue
                         Button { Haptics.tap(); accentRaw = accent.rawValue } label: {
                             Circle().fill(Palette(dark: p.dark, accent: accent).goldFill)
@@ -1578,12 +1611,13 @@ private struct SettingsPage: View {
                         .accessibilityLabel(accent.title)
                         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
                     }
+                    customSwatch(p).frame(maxWidth: .infinity)
                 }
             }.padding(16)
             #if os(iOS)
             RowDivider(p: p, inset: 16)
             VStack(alignment: .leading, spacing: 10) {
-                Text("Haptic feedback").font(.system(size: 16)).foregroundStyle(p.fg)
+                Text("Haptic feedback").font(.system(size: 16, weight: .medium)).foregroundStyle(p.fg)
                 Segmented(p: p, titles: Haptics.Level.allCases.map(\.title), selection: Binding(
                     get: { hapticLevel },
                     set: { hapticLevel = $0; Haptics.tap(Haptics.Level(rawValue: $0) ?? .light) }))
@@ -1591,7 +1625,7 @@ private struct SettingsPage: View {
             #endif
             RowDivider(p: p, inset: 16)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Fan animation speed").font(.system(size: 16)).foregroundStyle(p.fg)
+                Text("Fan animation speed").font(.system(size: 16, weight: .medium)).foregroundStyle(p.fg)
                 Slider(value: $pace, in: 0.5...1.5, step: 0.1).tint(p.gold).accessibilityLabel("Animation pace")
             }.padding(16)
         }
@@ -1608,12 +1642,12 @@ private struct SettingsPage: View {
     private func aboutGroup(_ p: Palette) -> some View {
         SettingsGroup(p: p, title: "About", footer: AppInfo.disclaimer + "\n" + AppInfo.copyright) {
             HStack(spacing: 14) {
-                Image(systemName: "fanblades.fill").font(.system(size: 24)).foregroundStyle(p.gold)
+                Image(systemName: "fanblades.fill").font(.system(size: 24, weight: .medium)).foregroundStyle(p.gold)
                     .frame(width: 48, height: 48)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.well))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(AppInfo.name).font(.system(size: 17, weight: .medium)).foregroundStyle(p.fg)
-                    Text(AppInfo.versionLine).font(.system(size: 14)).foregroundStyle(p.muted)
+                    Text(AppInfo.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(p.fg)
+                    Text(AppInfo.versionLine).font(.system(size: 14, weight: .medium)).foregroundStyle(p.muted)
                 }
                 Spacer()
             }.padding(16)
@@ -1622,15 +1656,78 @@ private struct SettingsPage: View {
             RowDivider(p: p, inset: 16)
             Link(destination: AppInfo.supportURL) {
                 HStack {
-                    Text("Support").font(.system(size: 15)).foregroundStyle(p.fg)
+                    Text("Support").font(.system(size: 15, weight: .medium)).foregroundStyle(p.fg)
                     Spacer(minLength: 8)
-                    Text(AppInfo.supportEmail).font(.system(size: 15)).foregroundStyle(p.goldText).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(AppInfo.supportEmail).font(.system(size: 15, weight: .medium)).foregroundStyle(p.goldText).lineLimit(1).minimumScaleFactor(0.8)
                 }.frame(minHeight: 44).padding(.horizontal, 16)
             }
             RowDivider(p: p, inset: 16)
             KeyValue(p: p, key: "Works with", value: "Renesa Elite S1, S2, S3").padding(.horizontal, 16)
             RowDivider(p: p, inset: 16)
-            Text(AppInfo.privacy).font(.system(size: 13)).foregroundStyle(p.muted).lineSpacing(2).padding(16)
+            Text(AppInfo.privacy).font(.system(size: 13, weight: .medium)).foregroundStyle(p.muted).lineSpacing(2).padding(16)
         }
     }
 }
+
+// MARK: - Custom colour
+
+extension Color {
+    init(hexRGB hex: String) {
+        let c = CustomAccent.parse(hex) ?? CustomAccent.parse(CustomAccent.starter)!
+        self.init(.sRGB, red: c.r / 255, green: c.g / 255, blue: c.b / 255)
+    }
+    /// "#RRGGBB" in sRGB, clamped.
+    var hexRGB: String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        #if os(macOS)
+        if let c = NSColor(self).usingColorSpace(.sRGB) { r = c.redComponent; g = c.greenComponent; b = c.blueComponent }
+        #else
+        var a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        #endif
+        func clamp(_ v: CGFloat) -> Double { Double(min(max(v, 0), 1)) * 255 }
+        return CustomAccent.hex((clamp(r), clamp(g), clamp(b)))
+    }
+}
+
+#if os(macOS)
+/// The Mac colour panel, reporting each colour as it is picked.
+final class AccentColorPanel: NSObject {
+    static let shared = AccentColorPanel()
+    private var onPick: ((String) -> Void)?
+    func open(hex: String, onPick: @escaping (String) -> Void) {
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil); panel.setAction(nil)
+        panel.showsAlpha = false
+        panel.isContinuous = true
+        panel.color = NSColor(Color(hexRGB: hex))
+        self.onPick = onPick
+        panel.setTarget(self); panel.setAction(#selector(changed(_:)))
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    @objc private func changed(_ sender: NSColorPanel) { onPick?(Color(nsColor: sender.color).hexRGB) }
+}
+#else
+/// The iPhone colour picker, shown over whatever is on screen, reporting each colour as it is picked.
+final class AccentColorPanel: NSObject, UIColorPickerViewControllerDelegate {
+    static let shared = AccentColorPanel()
+    private var onPick: ((String) -> Void)?
+    func open(hex: String, onPick: @escaping (String) -> Void) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard var top = scenes.compactMap(\.keyWindow).first?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        self.onPick = onPick
+        let picker = UIColorPickerViewController()
+        picker.title = "Custom colour"
+        picker.supportsAlpha = false
+        picker.selectedColor = UIColor(Color(hexRGB: hex))
+        picker.delegate = self
+        picker.sheetPresentationController?.detents = [.medium(), .large()]
+        top.present(picker, animated: true)
+    }
+    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
+        onPick?(Color(uiColor: color).hexRGB)
+    }
+}
+#endif

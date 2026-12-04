@@ -68,7 +68,7 @@ struct ConnectedDevicesSection: View {
             Image(systemName: icon).frame(width: 22).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).lineLimit(1)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(detail).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
             }
         }
     }
@@ -81,7 +81,7 @@ struct CreditLine: View {
         (Text("Made with ").foregroundColor(Color.ink.opacity(0.32))
          + Text(Image(systemName: "heart.fill")).foregroundColor(Color(red: 0.92, green: 0.23, blue: 0.27))
          + Text(" by Mohan").foregroundColor(Color.ink.opacity(0.32)))
-            .font(.system(size: size, weight: .regular, design: .rounded))
+            .font(.system(size: size, weight: .medium, design: .rounded))
             .tracking(0.6)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Made with love by Mohanavenkatesh A")
@@ -112,7 +112,7 @@ struct ConnectButton: View {
                 else if connected { Image(systemName: "checkmark.circle.fill") }
                 Text(busy ? "Connecting…" : connected ? (syncing ? "Syncing…" : "Connected") : "Connect")
             }
-            .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+            .font(.system(size: fontSize, weight: .bold, design: .rounded))
             .foregroundStyle(showsConnected ? Self.green : Color.black.opacity(0.85))
             .padding(.horizontal, sidePadding)
             .frame(maxWidth: fullWidth ? .infinity : nil)
@@ -151,9 +151,9 @@ struct ConnectionStatusButton: View {
             HStack(spacing: 6) {
                 Circle().fill(store.selected?.online == true ? Color.green : Color(red: 0.85, green: 0.72, blue: 0.49)).frame(width: 6, height: 6)
                 Text(store.connectionSummary).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: fontSize - 3, weight: .semibold)).opacity(0.6)
+                Image(systemName: "chevron.down").font(.system(size: fontSize - 3, weight: .bold)).opacity(0.6)
             }
-            .font(.system(size: fontSize)).foregroundStyle(Color.ink.opacity(0.5))
+            .font(.system(size: fontSize, weight: .medium)).foregroundStyle(Color.ink.opacity(0.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -201,7 +201,7 @@ struct ConnectionSlot: View {
                     Circle().fill(Self.green).frame(width: 7, height: 7).shadow(color: Self.green.opacity(0.8), radius: 4)
                     Text("Connected")
                 }
-                .font(.system(size: fontSize * 0.85, weight: .medium, design: .rounded))
+                .font(.system(size: fontSize * 0.85, weight: .semibold, design: .rounded))
                 .foregroundStyle(Color.ink.opacity(0.75))
                 .frame(height: height)
                 .transition(.opacity)
@@ -224,7 +224,7 @@ struct ConnectionSlot: View {
                 else { Image(systemName: "arrow.triangle.2.circlepath") }
                 Text(store.syncing ? "Syncing…" : "Sync")
             }
-            .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+            .font(.system(size: fontSize, weight: .bold, design: .rounded))
             .foregroundStyle(Self.gold)
             .padding(.horizontal, sidePadding)
             .frame(maxWidth: fullWidth ? .infinity : nil)
