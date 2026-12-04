@@ -114,9 +114,8 @@ These are not holes, but matter if you share the apps widely.
 - **Android:** the APK is signed with a development key whose password is the well-known default. The key file is
   not in the repository. Make a proper release key and back it up; without it you can't publish updates.
 - **Mac:** signed for this Mac only and not notarized, so other Macs will warn on first open.
-- **Repository:** your real fan's hardware ID and home address (192.168.1.50) appear in tests, research notes and
-  placeholder text. If the GitHub repository is public, replace them with made-up values. No passwords, keys or
-  tokens were found.
+- **Repository:** done. The real fan's hardware ID and home address were replaced with made-up values in every
+  commit, and the copies of Atomberg's website code were removed. No passwords, keys or tokens were found.
 
 ## What is already done well
 

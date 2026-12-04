@@ -1,6 +1,6 @@
 # Official Atomberg control API
 
-Fetched 2026-11-03 from https://developer.atomberg-iot.com/ . The live documentation SPA source is saved verbatim in official-docs.js (https://developer.atomberg-iot.com/assets/index-CWCeWXAh.js). These notes describe published documentation, not observed operation on Mohan’s fan.
+Fetched 2026-11-03 from https://developer.atomberg-iot.com/ . The live documentation is at that address; its source is not kept in this repository. These notes describe published documentation, not observed operation on Mohan’s fan.
 
 ## Best first implementation: LAN UDP
 
