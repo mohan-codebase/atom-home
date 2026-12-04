@@ -9,10 +9,17 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
+  <a href="#download">Download</a> ·
+  <a href="#build-from-source">Build</a> ·
   <a href="#use-atom-control">Use Atom Control</a> ·
   <a href="#make-it-yours">Make it yours</a> ·
   <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/mohan-codebase/atom-home/releases/latest/download/Atom-Control-Mac.zip"><b>Download for Mac</b></a> ·
+  <a href="https://github.com/mohan-codebase/atom-home/releases/latest/download/Atom-Control-Windows-x64.zip"><b>Windows</b></a> ·
+  <a href="https://github.com/mohan-codebase/atom-home/releases/latest/download/Atom-Control-Android.apk"><b>Android</b></a>
 </p>
 
 <p align="center">
@@ -28,59 +35,55 @@
 
 Atom Control talks to the fan directly on your local network. There's no account, no cloud and no sign-in. Power, speed, Boost, light, brightness, sleep mode and the off timer are all one tap away. Several devices can control the same fan at once, and each shows how many are connected.
 
-## Install
+## Download
 
-Atom Control builds from source. Clone the repository first:
+| Platform | Download | Needs |
+| --- | --- | --- |
+| Mac | [Atom-Control-Mac.zip](https://github.com/mohan-codebase/atom-home/releases/latest/download/Atom-Control-Mac.zip) (2 MB) | macOS 14 or later, Apple silicon |
+| Windows | [Atom-Control-Windows-x64.zip](https://github.com/mohan-codebase/atom-home/releases/latest/download/Atom-Control-Windows-x64.zip) (110 MB) | Windows 10 or 11, 64-bit |
+| Android | [Atom-Control-Android.apk](https://github.com/mohan-codebase/atom-home/releases/latest/download/Atom-Control-Android.apk) (90 KB) | Android 8 or later |
+| iPhone | [Build from source](#iphone) | iOS 17 or later |
+
+All releases are on the [Releases page](https://github.com/mohan-codebase/atom-home/releases). These builds aren't signed by Apple, Microsoft or Google Play, so each system asks once before the first launch.
+
+### Mac
+
+1. Unzip the download and move **Atom Control** to **Applications**.
+2. Open it. If macOS says it can't verify the app, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+3. Allow **Local Network** access when asked. The fan icon appears in the menu bar as well as in the window.
+
+### Windows
+
+1. Unzip the download and open **Atom Control.exe** in the `Atom Control-win32-x64` folder.
+2. If SmartScreen warns about an unknown publisher, click **More info → Run anyway**.
+3. Closing the window keeps Atom Control in the system tray, by the clock. Quit it from the tray panel.
+
+### Android
+
+1. Open the downloaded `.apk` on your phone.
+2. If Android asks, allow your browser or Files app to **install unknown apps**, then tap **Install**.
+
+### iPhone
+
+Apple only allows apps from the App Store or TestFlight to be shared, so the iPhone app is built from source with Xcode. See [Build from source](#build-from-source).
+
+## Build from source
+
+Clone the repository first. Every build lands in `dist/`.
 
 ```sh
 git clone https://github.com/mohan-codebase/atom-home.git
 cd atom-home
 ```
 
-Every build lands in `dist/`.
+| Platform | Command | Needs |
+| --- | --- | --- |
+| Mac | `./build.sh` | Xcode Command Line Tools |
+| Windows | `cd Windows && npm install && ./build.sh` | Node.js (builds on a Mac or Linux machine) |
+| Android | `./Android/build.sh` | Android SDK and JDK 17, no Gradle |
+| iPhone | `./iOS/build.sh simulator` or `./iOS/build.sh device` | Xcode |
 
-### Mac
-
-Needs **macOS 14 or later** on Apple silicon, and the Xcode Command Line Tools (`xcode-select --install`).
-
-```sh
-./build.sh
-open "dist/Atom Control.app"
-```
-
-To keep it, move `Atom Control.app` to **Applications**. The fan icon appears in the menu bar as well as in the window.
-
-### Windows
-
-Needs **Windows 10 or 11, 64-bit**. The package is built on a Mac or Linux machine with Node.js:
-
-```sh
-cd Windows
-npm install
-./build.sh
-```
-
-Copy `dist/Atom-Control-Windows-x64.zip` to the PC, unzip it and open **Atom Control.exe**. Closing the window keeps Atom Control in the system tray, by the clock. Quit it from the tray panel.
-
-### iPhone
-
-Needs **iOS 17 or later** and Xcode.
-
-```sh
-./iOS/build.sh simulator   # or: ./iOS/build.sh device
-```
-
-You can also open `iOS/AtomControl.xcodeproj` (generate it with `xcodegen generate --spec iOS/project.yml`), choose your own signing team, and run it on your iPhone.
-
-### Android
-
-Needs **Android 8 or later**. The build uses the Android SDK and JDK 17, without Gradle.
-
-```sh
-./Android/build.sh
-```
-
-Install `dist/Atom-Control-Android.apk` on your phone. It's a development-signed APK, not a Play Store release.
+For iPhone, you can also open `iOS/AtomControl.xcodeproj` (generate it with `xcodegen generate --spec iOS/project.yml`), choose your own signing team, and run it on your phone.
 
 More platform notes are in [MOBILE.md](MOBILE.md).
 
@@ -160,7 +163,7 @@ The fan stopped answering. That usually means it was switched off at the wall, o
 <details>
 <summary>Windows warns about an unknown publisher</summary>
 
-The Windows build isn't code-signed. In the SmartScreen prompt, click **More info → Run anyway**, but only for a zip you built yourself from this repository.
+The Windows build isn't code-signed. In the SmartScreen prompt, click **More info → Run anyway**. Only do this for a zip from this repository's Releases page or one you built yourself.
 
 </details>
 
