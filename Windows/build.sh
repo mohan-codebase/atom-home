@@ -8,7 +8,7 @@ node test.js
 rm -rf build
 # The packager runs on Electron's own Node: its unzip step silently does nothing on newer Node versions (26 and up).
 ELECTRON="$(node -e "process.stdout.write(require('electron'))")"
-ELECTRON_RUN_AS_NODE=1 ELECTRON_NO_ASAR=1 "$ELECTRON" node_modules/@electron/packager/bin/electron-packager.js . "Atom Control" --platform=win32 --arch=x64 --out=build --overwrite \
+ELECTRON_RUN_AS_NODE=1 ELECTRON_NO_ASAR=1 "$ELECTRON" node_modules/@electron/packager/bin/electron-packager.mjs . "Atom Control" --platform=win32 --arch=x64 --out=build --overwrite \
   --app-copyright="© 2026 Mohanavenkatesh A" --ignore='^/build' --ignore='^/test\.js$' --ignore='^/build\.sh$' >/dev/null
 mkdir -p ../dist
 rm -f ../dist/Atom-Control-Windows-x64.zip
